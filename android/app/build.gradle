@@ -3,6 +3,12 @@ plugins {
     id "kotlin-android"
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id "dev.flutter.flutter-gradle-plugin"
+    id "com.google.gms.google-services"
+}
+
+// Debug builds use a different package and must not send production analytics.
+tasks.matching { it.name == "processDebugGoogleServices" }.configureEach {
+    enabled = false
 }
 
 def keystoreProperties = new Properties()
@@ -57,8 +63,11 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.17.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
     implementation 'com.batoulapps.adhan:adhan:1.2.1'
+    implementation 'com.google.android.play:review:2.0.2'
+    implementation 'com.google.android.play:app-update:2.1.0'
 }
 
 flutter {

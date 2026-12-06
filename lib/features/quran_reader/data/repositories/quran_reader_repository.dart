@@ -1,3 +1,4 @@
+import '../../../../core/services/reader_search_matcher.dart';
 import 'dart:collection';
 
 import 'package:dio/dio.dart';
@@ -218,12 +219,14 @@ class QuranReaderRepository {
     void Function(double progress)? onProgress,
     void Function(QuranPackTransferProgress)? onTransferProgress,
     CancelToken? cancelToken,
+    bool repair = false,
   }) async {
     await _assetResolver.downloadOfflinePack(
       edition,
       onProgress: onProgress,
       onTransferProgress: onTransferProgress,
       cancelToken: cancelToken,
+      repair: repair,
     );
     _clearResolvedPageCaches();
   }
@@ -233,6 +236,10 @@ class QuranReaderRepository {
 
   Future<void> discardPartialOfflinePack(MushafEdition edition) =>
       _assetResolver.discardPartialOfflinePack(edition);
+
+  Future<int?> estimateDownloadBytes(MushafEdition edition) => _assetResolver.estimateDownloadBytes(edition);
+
+  Future<void> clearOfflineArchiveCache() => _assetResolver.clearCompletedArchiveCache();
 
   Future<QuranPackStorageInfo> offlinePackStorageInfo() =>
       _assetResolver.offlinePackStorageInfo();
@@ -263,6 +270,28 @@ class QuranReaderRepository {
       () => _buildStandardToNavigationPageCache(edition),
     );
     return pageMap[normalizedStandard] ?? normalizedStandard;
+  }
+
+  QuranPage scanPageForEdition(int page, MushafEdition edition) {
+    if (!_assetResolver.hasAssetsForEdition(edition) || page < 1 || page > totalPagesForEdition(edition)) {
+      throw ArgumentError('Choose an available scan page.');
+    }
+    return _pageForNumber(page, isLeftPage: page.isEven, preferImageMode: true,
+      explicitEdition: edition, explicitStandardPage: 1);
+  }
+
+  ({int leading, int trailing, int logicalPages, String folderName}) scanLayoutForEdition(MushafEdition edition) => (
+    leading: _assetResolver.leadingPagesToSkipForEdition(edition),
+    trailing: _assetResolver.trailingPagesToTrimForEdition(edition),
+    logicalPages: totalPagesForEdition(edition), folderName: _assetResolver.profileForEdition(edition).folderName);
+
+  ({int leading, int trailing}) scanProfileForEdition(MushafEdition edition) => (
+    leading: _assetResolver.profileForEdition(edition).leadingPagesToSkip,
+    trailing: _assetResolver.profileForEdition(edition).trailingPagesToTrim);
+
+  Future<void> reloadImportedScans() async {
+    await _assetResolver.reloadLocalPackIndex();
+    _clearResolvedPageCaches();
   }
 
   QuranPage pageForStandardPageInEdition(
@@ -1837,40 +1866,17 @@ class QuranReaderRepository {
     List<String> candidates,
     String normalizedQuery,
   ) {
-    for (final candidate in candidates) {
-      if (_normalizeSearchQuery(candidate).contains(normalizedQuery)) {
-        return true;
-      }
-    }
-    return false;
+    return ReaderSearchMatcher.score(normalizedQuery, candidates) > 0;
   }
 
   int _searchScore(
     List<String> candidates,
     String normalizedQuery,
   ) {
-    var bestScore = 0;
-    for (final candidate in candidates) {
-      final normalizedCandidate = _normalizeSearchQuery(candidate);
-      if (normalizedCandidate.isEmpty) {
-        continue;
-      }
-      if (normalizedCandidate == normalizedQuery) {
-        bestScore = bestScore < 400 ? 400 : bestScore;
-        continue;
-      }
-      if (normalizedCandidate.startsWith(normalizedQuery)) {
-        bestScore = bestScore < 300 ? 300 : bestScore;
-        continue;
-      }
-      if (normalizedCandidate.contains(normalizedQuery)) {
-        bestScore = bestScore < 200 ? 200 : bestScore;
-      }
-    }
-    return bestScore;
+    return ReaderSearchMatcher.score(normalizedQuery, candidates);
   }
 
   String _normalizeSearchQuery(String value) {
-    return value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return ReaderSearchMatcher.normalize(value);
   }
 }

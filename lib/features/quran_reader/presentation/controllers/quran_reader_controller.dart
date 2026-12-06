@@ -1,3 +1,5 @@
+import '../../data/services/quran_juz_audio.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -5,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../../../app/reader_localization.dart';
 import '../../../../core/services/system_ui_service.dart';
 import '../../../../core/services/reader_download_policy.dart';
 import '../../../../core/services/reader_browser_reminder_service.dart';
@@ -14,6 +17,10 @@ import '../../data/repositories/quran_reader_repository.dart';
 import '../../data/services/quran_admin_ai_proxy_service.dart';
 import '../../data/services/quran_ai_feature_service.dart';
 import '../../data/services/quran_audio_service.dart';
+import '../../data/services/reader_mushaf_tools_service.dart';
+import '../../data/services/reader_offline_audit_service.dart';
+import '../../data/services/reader_pack_transfer_service.dart';
+import '../../data/services/quran_offline_pack_service.dart';
 import '../../data/services/quran_reader_sync_service.dart';
 import '../../data/services/reader_account_service.dart';
 import '../../data/services/reader_audio_verse_lookup.dart';
@@ -39,6 +46,14 @@ import '../../domain/models/reader_settings.dart';
 import '../../domain/models/reader_sync_snapshot.dart';
 import '../models/reader_audio_state.dart';
 
+/// What the bundled data knows about one ayah. See
+/// [QuranReaderController.lookupAyah].
+typedef ReaderAyahLookup = ({
+  QuranChapterSummary? chapter,
+  QuranPageVerse? verse,
+  int? readerPage,
+});
+
 class ReaderPreparedAccount {
   const ReaderPreparedAccount._({required this.account, required this.baseUrl,
     required this.context, required this.generation, this.snapshot, this.syncRevision, this.alreadyConnected = false});
@@ -61,6 +76,7 @@ class QuranReaderController extends ChangeNotifier {
   static const List<String> _bookmarkFolderPresets = <String>[
     _defaultBookmarkFolder,
     'Hifz',
+    'Daily Tilawat',
     'Review',
     'Dua',
   ];
@@ -155,6 +171,33 @@ class QuranReaderController extends ChangeNotifier {
         pauseOfflineEditionPackDownload(edition);
       }
     }
+  }
+
+  Future<int?> _availableDownloadSpace() async {
+    final native = await _downloadPolicy.availableStorageBytes();
+    if (native != null || !kIsWeb) return native;
+    final info = await _repository.offlinePackStorageInfo();
+    final quota = info.browserQuotaBytes, usage = info.browserUsageBytes;
+    return quota == null || usage == null ? null : (quota - usage).clamp(0, quota);
+  }
+
+  Future<({int? downloadBytes, int? availableBytes})> offlineDownloadPreview(MushafEdition edition) async {
+    final values = await Future.wait<int?>([
+      _repository.estimateDownloadBytes(edition).catchError((Object _) => null),
+      _availableDownloadSpace().catchError((Object _) => null),
+    ]).timeout(const Duration(seconds: 10), onTimeout: () => [null, null]);
+    return (downloadBytes: values[0], availableBytes: values[1]);
+  }
+
+  bool _clearingArchiveCache = false;
+  Future<void> clearOfflineArchiveCache() async {
+    if (_clearingArchiveCache) return;
+    if (hasActiveOfflinePackDownloads) throw StateError('Pause active downloads before clearing temporary cache.');
+    _clearingArchiveCache = true;
+    try {
+      await _repository.clearOfflineArchiveCache();
+      await refreshDownloadStorage();
+    } finally { _clearingArchiveCache = false; }
   }
 
   Future<void> refreshDownloadStorage() async {
@@ -447,7 +490,7 @@ class QuranReaderController extends ChangeNotifier {
   String get appDisplayTitle =>
       _adminConfig.setting('app_title')?.trim().isNotEmpty == true
           ? _adminConfig.setting('app_title')!.trim()
-          : 'Quran Pak Dual Page Reader';
+          : 'Quran Pak 16 Line: Dual Page';
   String get homeHeroTitle =>
       _adminConfig.setting('home_hero_title')?.trim().isNotEmpty == true
           ? _adminConfig.setting('home_hero_title')!.trim()
@@ -538,6 +581,30 @@ class QuranReaderController extends ChangeNotifier {
       .where((entry) => entry.preferImageMode == _settings.preferImageMode &&
           (!entry.preferImageMode || entry.edition == _settings.mushafEdition))
       .toList(growable: false);
+  List<ReaderHistoryEntry> get allReadingHistory => List.unmodifiable(_readingHistory);
+
+  Future<void> openHistoryEntry(ReaderHistoryEntry entry) async {
+    if (entry.preferImageMode) {
+      await selectMushafEdition(entry.edition);
+      if (_settings.mushafEdition != entry.edition) {
+        throw StateError('Download this Mushaf edition before opening its history.');
+      }
+    }
+    await togglePreferImageMode(entry.preferImageMode);
+    await jumpToPage(entry.pageNumber);
+  }
+
+  Future<void> removeAudioDownload(int reciterId, int chapterId) async {
+    final key = _audioKey(reciterId, chapterId);
+    if (_audioDownloadKeyInProgress == key) throw StateError('Download is in progress.');
+    if (_audioService.loadedReciterId == reciterId && _audioService.loadedChapterId == chapterId) {
+      await stopAudio();
+    }
+    await _audioService.deleteChapterDownload(reciterId: reciterId, chapterId: chapterId);
+    _downloadedAudioKeys = _downloadedAudioKeys.where((item) => item != key).toSet();
+    _publishContentChange();
+    _publishAudioState();
+  }
   Map<int, String> get pageNotes => _pageNotes;
   List<int> get favoritePages => _favoritePages;
   List<ReaderBookmark> get bookmarks => _bookmarks
@@ -572,6 +639,65 @@ class QuranReaderController extends ChangeNotifier {
     await jumpToPage(entry.pageNumber);
   }
 
+  Map<String, int> _readingTime = {};
+  List<String> _customBookmarkFolders = [];
+  List<ReaderSurahRevision> _surahRevisions = [];
+  Future<void> _dailyToolsWrites = Future<void>.value();
+  Map<String, int> get readingTime => Map.unmodifiable(_readingTime);
+  List<String> get customBookmarkFolders => List.unmodifiable(_customBookmarkFolders);
+  List<ReaderSurahRevision> get surahRevisions {
+    final entries = List<ReaderSurahRevision>.of(_surahRevisions)
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return List.unmodifiable(entries);
+  }
+
+  Future<void> recordReadingTime(DateTime startedAt, Duration elapsed) async {
+    try {
+      await _preferences.recordReadingTime(startedAt, elapsed);
+      final saved = await _preferences.loadReadingTime();
+      if (_isDisposed) return;
+      _readingTime = saved;
+      _publishContentChange();
+    } catch (_) { /* Local timing must never interrupt reading. */ }
+  }
+
+  Future<void> _writeDailyTool(Future<void> Function() action) {
+    final next = _dailyToolsWrites.then((_) => action());
+    _dailyToolsWrites = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+
+  Future<void> createBookmarkFolder(String name) => _writeDailyTool(() async {
+    final clean = name.trim();
+    if (clean.isEmpty || clean.length > 40) throw ArgumentError('Invalid folder name.');
+    if (bookmarkFolders.any((folder) => folder.toLowerCase() == clean.toLowerCase())) return;
+    final folders = [..._customBookmarkFolders, clean];
+    await _preferences.saveBookmarkFolders(folders);
+    if (_isDisposed) return;
+    _customBookmarkFolders = folders;
+    _rebuildContentCaches();
+    _publishContentChange();
+  });
+
+  Future<void> scheduleSurahRevision(int chapterId, int intervalDays, {DateTime? now}) =>
+      _writeDailyTool(() async {
+    if (!surahEntries.any((entry) => entry.id == chapterId) ||
+        !ReaderSurahRevision.intervals.contains(intervalDays)) {
+      throw ArgumentError('Invalid Surah revision.');
+    }
+    final today = now ?? DateTime.now();
+    final entry = ReaderSurahRevision(chapterId: chapterId, intervalDays: intervalDays,
+      dueDate: DateTime(today.year, today.month, today.day + intervalDays));
+    final entries = [..._surahRevisions.where((item) => item.chapterId != chapterId), entry];
+    await _preferences.saveSurahRevisions(entries);
+    if (_isDisposed) return;
+    _surahRevisions = entries;
+    _publishContentChange();
+  });
+
+  Future<void> setEasyMode(bool enabled) => _commitExperienceSettingsUpdate(
+    _experienceSettings.copyWith(easyMode: enabled));
+
   List<String> get bookmarkFolders => _bookmarkFoldersCache;
 
   Map<String, List<ReaderBookmark>> get bookmarksByFolder =>
@@ -579,6 +705,41 @@ class QuranReaderController extends ChangeNotifier {
 
   int get readingStreakCount => _readingStreakCount;
   int get dailyTargetPages => _dailyTargetPages;
+
+  /// Pages opened across the whole reading history (one per page per day).
+  int get totalPagesRead => _readingHistory.length;
+
+  /// Storage for the small home-screen states that are not synced.
+  ReaderPreferences get readerPreferences => _preferences;
+
+  /// Bundled details of one ayah (`surah:ayah`) for the home screen: its
+  /// surah, its bundled translations and the page to open in the current
+  /// Mushaf. Fields are null until the page insights have loaded.
+  ReaderAyahLookup lookupAyah(String verseKey) {
+    final chapter = chapterForId(int.tryParse(verseKey.split(':').first));
+    final standardPage = _repository.canonicalPageForVerse(verseKey);
+    if (standardPage == null) {
+      return (chapter: chapter, verse: null, readerPage: null);
+    }
+    QuranPageVerse? verse;
+    final verses = _repository.pageInsightForPageNumber(
+      standardPage, preferImageMode: false,
+    )?.verses ?? const <QuranPageVerse>[];
+    for (final candidate in verses) {
+      if (candidate.verseKey == verseKey) {
+        verse = candidate;
+        break;
+      }
+    }
+    return (
+      chapter: chapter,
+      verse: verse,
+      readerPage: _repository.navigationPageForStandardPage(
+        standardPage,
+        preferImageMode: _settings.preferImageMode,
+      ),
+    );
+  }
   bool get isStudySurahScoped => _settings.preferImageMode;
   String get studyScopeLabel => isStudySurahScoped
       ? currentChapterSummary == null
@@ -887,6 +1048,19 @@ class QuranReaderController extends ChangeNotifier {
     return _smartHifzRevealed;
   }
 
+  /// Lets Urdu and Arabic sentences show the Arabic surah names from the
+  /// Quran data instead of their Latin spelling.
+  void _registerSurahNames() {
+    try {
+      ReaderLocalization.registerArabicNames(<String, String>{
+        for (final chapter in _repository.chapters)
+          chapter.nameSimple: chapter.nameArabic,
+      });
+    } catch (_) {
+      // Names are a nicety; the reader must open without them.
+    }
+  }
+
   Future<void> initialize() async {
     _isLoading = true;
     _loadingNotifier.value = true;
@@ -924,6 +1098,7 @@ class QuranReaderController extends ChangeNotifier {
       _settings = launchState.settings;
       _settingsNotifier.value = _settings;
       _adminConfig = _repository.adminConfig;
+      _registerSurahNames();
       _zipAssetPacks = _repository.availableZipPacks;
       _refreshZipPacksInBackground();
       _aiSettings = await aiSettingsFuture;
@@ -947,6 +1122,9 @@ class QuranReaderController extends ChangeNotifier {
       _activateEditionAnnotations();
       _bookmarks = await bookmarksFuture;
       _hifzReviewEntries = await hifzRevisionEntriesFuture;
+      _readingTime = await _preferences.loadReadingTime();
+      _customBookmarkFolders = await _preferences.loadBookmarkFolders();
+      _surahRevisions = await _preferences.loadSurahRevisions();
       _rebuildContentCaches();
       preferredReciterId = await _repository.loadPreferredReciterId();
       final audioChapterId = await _repository.loadAudioChapterId();
@@ -978,6 +1156,10 @@ class QuranReaderController extends ChangeNotifier {
       await SystemUiService.setFullscreen(_settings.fullscreenReading);
       unawaited(_recordCurrentPage());
       _scheduleCloudSyncPush();
+      ReaderAnalyticsService.instance.technicalResult('startup', 'ready');
+    } catch (_) {
+      ReaderAnalyticsService.instance.technicalResult('startup', 'failed');
+      rethrow;
     } finally {
       _isLoading = false;
       _loadingNotifier.value = false;
@@ -1124,9 +1306,20 @@ class QuranReaderController extends ChangeNotifier {
     );
   }
 
+  Future<void> setReadingPlanDeadline(DateTime? date) async {
+    final value = date == null ? '' : '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final previous = _readingPlan;
+    final next = previous.copyWith(finishByDate: value);
+    await _repository.saveReadingPlan(next);
+    _readingPlan = next;
+    _markReaderSyncDirty();
+    _publishContentChange();
+  }
+
   Future<void> setReadingPlanPreset(ReadingGoalPreset preset) async {
     _readingPlan = _readingPlan.copyWith(
       preset: preset,
+      finishByDate: '',
       targetDays: preset.defaultTargetDays,
       customPagesPerDay: preset == ReadingGoalPreset.custom
           ? _readingPlan.customPagesPerDay
@@ -1144,6 +1337,7 @@ class QuranReaderController extends ChangeNotifier {
   }) async {
     _readingPlan = _readingPlan.copyWith(
       preset: ReadingGoalPreset.custom,
+      finishByDate: '',
       targetDays: targetDays ?? _readingPlan.targetDays,
       customPagesPerDay: pagesPerDay ?? _readingPlan.customPagesPerDay,
       createdAtIso: DateTime.now().toUtc().toIso8601String(),
@@ -1156,6 +1350,7 @@ class QuranReaderController extends ChangeNotifier {
   int pagesForCurrentPlanPreset(ReadingGoalPreset preset) {
     final tempPlan = _readingPlan.copyWith(
       preset: preset,
+      finishByDate: '',
       targetDays: preset.defaultTargetDays,
     );
     return tempPlan.pagesPerDay(
@@ -1626,6 +1821,7 @@ class QuranReaderController extends ChangeNotifier {
     }
 
     _currentPageNumber = normalizedPage;
+    ReaderAnalyticsService.instance.technicalResult('page_navigation', 'completed');
     _refreshCurrentCaches();
     _publishCurrentPage();
     _schedulePageUiRefresh();
@@ -1679,6 +1875,10 @@ class QuranReaderController extends ChangeNotifier {
     return setCurrentPageNumber(pageNumber);
   }
 
+  Future<void> setLowDataReading(bool enabled) => _commitSettingsUpdate(_settings.copyWith(lowDataReading: enabled));
+
+  Future<void> setKeepScreenOn(bool enabled) => _commitSettingsUpdate(_settings.copyWith(keepScreenOn: enabled));
+
   Future<void> toggleFullscreen(bool enabled) async {
     if (_settings.fullscreenReading == enabled) {
       _scheduleControlsAutoHide();
@@ -1727,6 +1927,7 @@ class QuranReaderController extends ChangeNotifier {
     await _commitSettingsUpdate(
       _settings.copyWith(nightMode: enabled),
     );
+    ReaderAnalyticsService.instance.preference('theme', enabled ? 'dark' : 'light');
   }
 
   Future<void> togglePageNightMode(bool enabled) async {
@@ -1889,6 +2090,74 @@ class QuranReaderController extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _personalEditionAnchorReference;
+  String? get personalEditionAnchorReference => _personalEditionAnchorReference;
+  int scanPageCountForEdition(MushafEdition edition) => _repository.totalPagesForEdition(edition);
+  QuranPage scanPageForEdition(int page, MushafEdition edition) => _repository.scanPageForEdition(page, edition);
+
+  Future<({int page, String reference})?> _personalEditionTarget(MushafEdition targetEdition) async {
+    if (!_settings.preferImageMode) return null;
+    final tools = ReaderMushafToolsService(profileId: _preferences.profileId);
+    try {
+      await tools.load();
+      final source = tools.anchorForPage(_settings.mushafEdition.storageValue, _currentPageNumber,
+        _repository.totalPagesForEdition(_settings.mushafEdition));
+      if (source == null) return null;
+      final target = tools.anchorForReference(targetEdition.storageValue, source['reference'],
+        _repository.totalPagesForEdition(targetEdition));
+      if (target == null) return null;
+      final audit = ReaderOfflineAuditService();
+      final sourcePage = _repository.scanPageForEdition(_currentPageNumber, _settings.mushafEdition);
+      final targetPage = _repository.scanPageForEdition(target['page'], targetEdition);
+      if (sourcePage.assetPath == null || targetPage.assetPath == null) return null;
+      final a = await audit.localBytes(sourcePage.assetPath!); final b = await audit.localBytes(targetPage.assetPath!);
+      if (a == null || b == null || ReaderOfflineAuditService.digest(a) != source['sha256'] ||
+          ReaderOfflineAuditService.digest(b) != target['sha256']) return null;
+      return (page: target['page'] as int, reference: source['reference'] as String);
+    } catch (_) { return null; }
+    finally { tools.dispose(); }
+  }
+
+  Future<Uint8List> prepareScanTransfer(MushafEdition edition, {
+    bool Function()? cancelled, void Function(int, int)? onProgress}) async {
+    if (!availableImageEditions.contains(edition)) throw ArgumentError('Choose an available Quran edition.');
+    final context = _syncContextGeneration;
+    bool stopped() => _isDisposed || context != _syncContextGeneration || (cancelled?.call() ?? false);
+    final layout = _repository.scanLayoutForEdition(edition);
+    final seed = _repository.scanPageForEdition(1, edition).assetPath;
+    if (seed == null) throw StateError('The first Quran scan is missing.');
+    final data = await QuranOfflinePackService().scansForLocalTransfer(edition:edition,seedSource:seed,
+      leading:layout.leading,cancelled:stopped,onProgress:onProgress);
+    if (stopped()) throw StateError('Transfer preparation cancelled.');
+    return ReaderPackTransferService.encode(edition:edition.storageValue,folderName:layout.folderName,
+      sourceVersion:data.version,leading:layout.leading,trailing:layout.trailing,
+      logicalPages:layout.logicalPages,pages:data.pages,cancelled:stopped,onProgress:onProgress);
+  }
+
+  Future<void> importScanTransfer(ReaderTransferredPack pack, {
+    bool Function()? cancelled, void Function(int, int)? onProgress}) async {
+    MushafEdition? edition;
+    for (final value in MushafEdition.values) { if (value.storageValue == pack.edition) edition = value; }
+    if (edition == null || (_adminConfig.editionConfig(edition)?.enabled == false)) {
+      throw const FormatException('This Quran edition is not enabled in this app.');
+    }
+    if (isOfflinePackDownloading(edition)) throw StateError('Wait for the existing edition download to finish.');
+    final profile = _repository.scanProfileForEdition(edition);
+    if (pack.leading != profile.leading || pack.trailing != profile.trailing) {
+      throw const FormatException('The transferred scan layout does not match this edition.');
+    }
+    final context = _syncContextGeneration;
+    bool stopped() => _isDisposed || context != _syncContextGeneration || (cancelled?.call() ?? false);
+    if (stopped()) throw StateError('Quran import cancelled.');
+    await QuranOfflinePackService().importSharedScans(pack,cancelled:stopped,onProgress:onProgress);
+    await _repository.reloadImportedScans();
+    if (stopped()) return;
+    await _refreshOfflinePackAvailability();
+    _rebuildContentCaches();
+    _currentPageNumber = _repository.clampPage(_currentPageNumber,preferImageMode:_settings.preferImageMode);
+    _rebuildNavigationCaches(); _refreshCurrentCaches(); _publishCurrentPage(); notifyListeners();
+  }
+
   Future<void> _mushafEditionChanges = Future<void>.value();
   Future<void> get pendingMushafEditionChange => _mushafEditionChanges;
 
@@ -1902,7 +2171,20 @@ class QuranReaderController extends ChangeNotifier {
     return operation;
   }
 
-  Future<void> _selectMushafEdition(MushafEdition edition) async {
+  Future<bool> selectMushafEditionAtPersonalAyah(MushafEdition edition) {
+    final context = _syncContextGeneration;
+    final operation = _mushafEditionChanges.then<bool>((_) async {
+      if (_isDisposed || context != _syncContextGeneration || edition == _settings.mushafEdition) return false;
+      final before = _settings.mushafEdition;
+      await _selectMushafEdition(edition, personalOnly: true);
+      return !_isDisposed && context == _syncContextGeneration && before != _settings.mushafEdition &&
+          _settings.mushafEdition == edition && _personalEditionAnchorReference != null;
+    });
+    _mushafEditionChanges = operation.then<void>((_) {},onError:(Object _,StackTrace __) {});
+    return operation;
+  }
+
+  Future<void> _selectMushafEdition(MushafEdition edition, {bool personalOnly = false}) async {
     final context = _syncContextGeneration;
     if (!_repository.hasAssetsForEdition(edition)) {
       return;
@@ -1915,7 +2197,11 @@ class QuranReaderController extends ChangeNotifier {
       return;
     }
 
-    final targetPage = _repository.navigationPageForCurrentReferenceInEdition(
+    final personalTarget = await _personalEditionTarget(edition);
+    if (_isDisposed || context != _syncContextGeneration) return;
+    if (personalOnly && personalTarget == null) return;
+    _personalEditionAnchorReference = personalTarget?.reference;
+    final targetPage = personalTarget?.page ?? _repository.navigationPageForCurrentReferenceInEdition(
       _currentPageNumber,
       sourceEdition: _settings.mushafEdition,
       targetEdition: edition,
@@ -1931,6 +2217,7 @@ class QuranReaderController extends ChangeNotifier {
       mushafEdition: edition,
       preferImageMode: nextPreferImageMode,
     );
+    ReaderAnalyticsService.instance.preference('edition', edition.key);
     _markReaderSyncDirty();
     _activateEditionAnnotations();
     _rebuildContentCaches();
@@ -2141,7 +2428,7 @@ class QuranReaderController extends ChangeNotifier {
       fallbackDailyTarget: _dailyTargetPages,
     );
     final buffer = StringBuffer()
-      ..writeln('Quran Pak Dual Page Reader Summary')
+      ..writeln('Quran Pak 16 Line: Dual Page Summary')
       ..writeln('Current page: $_currentPageNumber / $totalPages')
       ..writeln('Khatam progress: ${(khatamProgress * 100).round()}%')
       ..writeln('Reading streak: $_readingStreakCount day(s)')
@@ -2162,9 +2449,24 @@ class QuranReaderController extends ChangeNotifier {
     return buffer.toString().trimRight();
   }
 
+  ReaderReadingToolsBackup _readingToolsSnapshot() => ReaderReadingToolsBackup(
+    readingTime: _readingTime, bookmarkFolders: _customBookmarkFolders,
+    surahRevisions: _surahRevisions);
+
+  Future<void> _restoreReadingTools(ReaderReadingToolsBackup tools) async {
+    await _preferences.restoreReadingTools(tools);
+    if (_isDisposed) return;
+    _readingTime = Map.of(tools.readingTime);
+    _customBookmarkFolders = List.of(tools.bookmarkFolders);
+    _surahRevisions = List.of(tools.surahRevisions);
+    _rebuildContentCaches();
+    _publishContentChange(localChange: false);
+  }
+
   String buildStateBackupJson() {
     return const JsonEncoder.withIndent('  ').convert({
       ..._buildSyncSnapshot().toJson(),
+      'readingTools': _readingToolsSnapshot().toJson(),
       'formatVersion': 2,
       'exportedAtIso': DateTime.now().toUtc().toIso8601String(),
       'currentPageNumber': _currentPageNumber,
@@ -2212,7 +2514,7 @@ class QuranReaderController extends ChangeNotifier {
     }
     if (!data.containsKey('settings') ||
         (!data.containsKey('currentPageNumber') && !data.containsKey('lastPageNumber'))) {
-      throw const FormatException('This is not a Quran Reader backup.');
+      throw const FormatException('This is not a Quran Pak 16 Line: Dual Page backup.');
     }
     if (data.containsKey('formatVersion')) number(data['formatVersion'], 'formatVersion', 1, 2);
     final settings = object(data['settings'], 'settings');
@@ -2273,6 +2575,7 @@ class QuranReaderController extends ChangeNotifier {
       number(plan['targetDays'], 'readingPlan.targetDays', 1, 365);
       number(plan['customPagesPerDay'], 'readingPlan.customPagesPerDay', 1, 40);
       date(plan['createdAtIso'], 'readingPlan.createdAtIso', allowEmpty: true);
+      if (plan.containsKey('finishByDate')) date(plan['finishByDate'], 'readingPlan.finishByDate', allowEmpty: true);
     }
     if (data.containsKey('dailyProgressState')) {
       final progress = object(data['dailyProgressState'], 'dailyProgressState');
@@ -2294,7 +2597,7 @@ class QuranReaderController extends ChangeNotifier {
     }
     if (data.containsKey('experienceSettings')) {
       final experience = object(data['experienceSettings'], 'experienceSettings');
-      for (final key in ['largerTextMode', 'highContrastMode', 'reducedMotion',
+      for (final key in ['easyMode', 'largerTextMode', 'highContrastMode', 'reducedMotion',
         'tajweedMode', 'recitationSyncEnabled']) {
         if (experience.containsKey(key) && experience[key] is! bool) invalid('experienceSettings.$key');
       }
@@ -2332,8 +2635,15 @@ class QuranReaderController extends ChangeNotifier {
     return snapshot;
   }
 
-  Future<void> restoreStateBackupJson(String source) async {
+  Future<void> restoreStateBackupJson(String source) =>
+      _writeDailyTool(() => _restoreStateBackup(source));
+
+  Future<void> _restoreStateBackup(String source) async {
     final snapshot = _validatedReaderBackup(source);
+    final data = jsonDecode(source) as Map<String, dynamic>;
+    final tools = data.containsKey('readingTools')
+        ? ReaderReadingToolsBackup.fromJson(data['readingTools']) : null;
+    final previousTools = _readingToolsSnapshot();
     final previous = _buildSyncSnapshot();
     final initialContext = _syncContextGeneration;
     final generation = _localChangeGeneration;
@@ -2351,12 +2661,14 @@ class QuranReaderController extends ChangeNotifier {
       final applied = await _applyRemoteSyncSnapshot(snapshot,
           syncContext: context, expectedGeneration: generation, requireCloud: false);
       if (!applied) throw StateError('Reader state changed while the backup was being restored. Try again.');
+      if (tools != null) await _restoreReadingTools(tools);
     } catch (_) {
       if (!_isDisposed && context == _syncContextGeneration && generation == _localChangeGeneration) {
         try {
           await _applyRemoteSyncSnapshot(previous,
               syncContext: context, expectedGeneration: generation, requireCloud: false,
               createRestorePoint: false);
+          if (tools != null) await _restoreReadingTools(previousTools);
         } catch (_) { /* The previous in-memory state remains usable if storage is unavailable. */ }
       }
       rethrow;
@@ -2438,6 +2750,26 @@ class QuranReaderController extends ChangeNotifier {
     _scheduleCloudSyncPush();
   }
 
+  Future<void> playAudioBookmark({required int chapterId, required int reciterId, required int positionMillis}) async {
+    final chapter = chapters.where((c) => c.id == chapterId).firstOrNull;
+    final reciter = reciters.where((r) => r.id == reciterId).firstOrNull;
+    if (chapter == null || reciter == null || positionMillis < 0 || positionMillis > 21600000) {
+      throw const FormatException('The saved Surah or Qari is unavailable.');
+    }
+    final context = _syncContextGeneration;
+    var expected = _audioLoadGeneration + 1;
+    await pauseAudio();
+    if (_isDisposed || context != _syncContextGeneration || expected != _audioLoadGeneration) return;
+    expected += _audioState.selectedReciter?.id == reciter.id ? 0 : 1;
+    await selectReciter(reciter);
+    if (_isDisposed || context != _syncContextGeneration || expected != _audioLoadGeneration) return;
+    expected += _audioState.currentChapterId == chapter.id && _audioState.currentSurahName == chapter.nameSimple ? 0 : 1;
+    await selectAudioChapter(chapter);
+    if (_isDisposed || context != _syncContextGeneration || expected != _audioLoadGeneration) return;
+    _savedAudioPositionMillis = positionMillis;
+    await playSelectedSurah(forceReload: true);
+  }
+
   Future<void> playSelectedSurah({bool forceReload = false}) async {
     final chapter = selectedAudioChapter;
     final reciter =
@@ -2446,7 +2778,8 @@ class QuranReaderController extends ChangeNotifier {
       return;
     }
 
-    final isSameChapter = _audioService.loadedChapterId == chapter.id &&
+    final isSameChapter = QuranJuzPlayback.forPlayer(_audioService) == null &&
+        _audioService.loadedChapterId == chapter.id &&
         _audioService.loadedReciterId == reciter.id;
     if (isSameChapter && !forceReload && _audioState.isPlaying) {
       await pauseAudio();
@@ -2511,6 +2844,73 @@ class QuranReaderController extends ChangeNotifier {
           errorMessage: '$error',
         ),
       );
+    }
+  }
+
+  Future<void> downloadTravelAudio(int reciterId, int chapterId) async {
+    if (!_reciters.any((r) => r.id == reciterId) || !chapters.any((c) => c.id == chapterId)) throw ArgumentError('Choose a valid Qari and Surah.');
+    if (!await _downloadPolicy.allowsDownload()) throw StateError('Your download policy does not allow this connection.');
+    if (_audioDownloadKeyInProgress != null) throw StateError('Another audio download is in progress.');
+    final key = _audioKey(reciterId, chapterId);
+    _audioDownloadKeyInProgress = key;
+    try {
+      await _audioService.downloadChapter(reciterId: reciterId, chapterId: chapterId);
+      if (!_isDisposed) { _downloadedAudioKeys = {..._downloadedAudioKeys, key}; _publishAudioState(); }
+    } finally {
+      _audioDownloadKeyInProgress = null;
+      if (!_isDisposed) _publishAudioState();
+    }
+  }
+
+  Future<void> playSelectedJuz(int juz) async {
+    final reciter=_audioState.selectedReciter ?? _resolveSelectedReciter(null);
+    if (reciter==null) return;
+    final current=QuranJuzPlayback.forPlayer(_audioService);
+    if (current?.juz==juz && _audioService.loadedReciterId==reciter.id && _audioState.durationMillis>0) {
+      if (_audioState.isPlaying) { await pauseAudio(); } else { await resumeAudio(); }
+      return;
+    }
+    final request=++_audioLoadGeneration;
+    _setAudioState(_audioState.copyWith(isLoading:true,isBuffering:true,isPlaying:false,
+      positionMillis:0,durationMillis:0,selectedReciter:reciter,clearError:true));
+    try {
+      await _audioService.playJuz(juz:juz,reciterId:reciter.id,reciterName:reciter.displayName,
+        chapterName:(id)=>chapterForId(id)?.nameSimple ?? '$id',onChapterChanged:(id) {
+          if (_isDisposed) return;
+          _currentRecitationVerseKey=null;
+          _setAudioState(_audioState.copyWith(currentChapterId:id,currentSurahName:chapterForId(id)?.nameSimple,
+            selectedReciter:reciter,positionMillis:0,isLoading:false,isBuffering:false,clearError:true));
+        });
+      if (_isDisposed || request!=_audioLoadGeneration) return;
+      _setAudioState(_audioState.copyWith(isLoading:false,isBuffering:false,isPlaying:_audioService.isPlaying));
+    } catch (error) {
+      if (_isDisposed || request!=_audioLoadGeneration) return;
+      _setAudioState(_audioState.copyWith(isLoading:false,isBuffering:false,isPlaying:false,errorMessage:'$error'));
+    }
+  }
+
+  Future<void> playDownloadedQueue(int reciterId, List<int> chapterIds) async {
+    final reciter = _reciters.firstWhere((r) => r.id == reciterId);
+    final selected = [for (final id in chapterIds) chapters.firstWhere((c) => c.id == id)];
+    if (selected.isEmpty) throw ArgumentError('Choose downloaded Surahs.');
+    final request = ++_audioLoadGeneration;
+    try {
+      await _audioService.playOfflineQueue(reciterId: reciter.id, reciterName: reciter.displayName,
+      chapters: [for (final c in selected) (chapterId: c.id, chapterName: c.nameSimple)],
+      onChapterChanged: (id) {
+        if (_isDisposed) return;
+        final chapter = chapters.firstWhere((c) => c.id == id);
+        _currentRecitationVerseKey = null;
+        _setAudioState(_audioState.copyWith(currentChapterId: id, currentSurahName: chapter.nameSimple,
+          selectedReciter: reciter, positionMillis: 0, isLoading: false, clearError: true));
+      });
+    if (!_isDisposed && request == _audioLoadGeneration) _publishAudioState();
+    } catch (error) {
+      if (!_isDisposed && request == _audioLoadGeneration) {
+        _setAudioState(_audioState.copyWith(isLoading: false, isBuffering: false,
+          isPlaying: false, errorMessage: '$error'));
+      }
+      rethrow;
     }
   }
 
@@ -2769,12 +3169,10 @@ class QuranReaderController extends ChangeNotifier {
         _lastPersistedPreferImageMode == _settings.preferImageMode) {
       return;
     }
-    _lastPersistedPageNumber = _currentPageNumber;
-    _lastPersistedPreferImageMode = _settings.preferImageMode;
-    await _repository.saveLastPageNumber(
-      _currentPageNumber,
-      preferImageMode: _settings.preferImageMode,
-    );
+    final page = _currentPageNumber, imageMode = _settings.preferImageMode;
+    await _repository.saveLastPageNumber(page, preferImageMode: imageMode);
+    _lastPersistedPageNumber = page;
+    _lastPersistedPreferImageMode = imageMode;
     await _recordCurrentPage();
     _scheduleCloudSyncPush();
   }
@@ -2798,6 +3196,9 @@ class QuranReaderController extends ChangeNotifier {
     _playbackErrorSubscription?.cancel();
 
     _playerStateSubscription = _audioService.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) {
+        unawaited(_audioService.practice.chapterCompleted().catchError((Object _) {}));
+      }
       if (state.processingState == ProcessingState.idle ||
           state.processingState == ProcessingState.loading ||
           state.processingState == ProcessingState.completed) {
@@ -2815,6 +3216,11 @@ class QuranReaderController extends ChangeNotifier {
       _lastPlayerState = state;
       _audioState = nextState;
       if (shouldNotify) {
+        if (state.processingState == ProcessingState.completed) {
+          ReaderAnalyticsService.instance.technicalResult('audio_playback', 'completed');
+        } else if (state.processingState == ProcessingState.ready) {
+          ReaderAnalyticsService.instance.technicalResult('audio_playback', state.playing ? 'started' : 'paused');
+        }
         _publishAudioState();
       }
     });
@@ -2829,11 +3235,12 @@ class QuranReaderController extends ChangeNotifier {
 
     _positionSubscription = _audioService.positionStream.listen((position) {
       final millis = position.inMilliseconds;
-      if (millis != _savedAudioPositionMillis &&
+      final originalMillis = millis + (QuranJuzPlayback.forPlayer(_audioService)?.originalOffset.inMilliseconds ?? 0);
+      if (originalMillis != _savedAudioPositionMillis &&
           (!_readerSyncDirty || _syncPushGeneration == _localChangeGeneration)) {
         _markReaderSyncDirty();
       }
-      _savedAudioPositionMillis = millis;
+      _savedAudioPositionMillis = originalMillis;
       _audioState = _audioState.copyWith(positionMillis: millis);
       if (_experienceSettings.recitationSyncEnabled && _audioState.isPlaying) {
         final verseKey = _audioService.verseKeyAtPosition(position);
@@ -3186,6 +3593,7 @@ class QuranReaderController extends ChangeNotifier {
 
     final bookmarkFolders = <String>{
       ..._bookmarkFolderPresets,
+      ..._customBookmarkFolders,
       ...bookmarks.map((bookmark) => bookmark.folder),
     }.toList(growable: false);
     _bookmarkFoldersCache = bookmarkFolders;
@@ -3245,6 +3653,13 @@ class QuranReaderController extends ChangeNotifier {
   }
 
   void _setAudioState(ReaderAudioState nextState) {
+    if (nextState.errorMessage != null && nextState.errorMessage != _audioState.errorMessage) {
+      ReaderAnalyticsService.instance.technicalResult(
+        _audioState.isDownloading ? 'audio_download' : 'audio_playback', 'failed');
+    }
+    if (_audioState.isDownloading && !nextState.isDownloading && nextState.errorMessage == null) {
+      ReaderAnalyticsService.instance.technicalResult('audio_download', 'completed');
+    }
     _audioState = nextState;
     _publishAudioState();
   }
@@ -3883,6 +4298,7 @@ class QuranReaderController extends ChangeNotifier {
   String adminPackSubtitleForEdition(MushafEdition edition) {
     final remotePack = remoteAssetPackForEdition(edition);
     if (isBundledPackForEdition(edition)) {
+      if (kIsWeb) return 'The website needs a first online visit to save pages. Offline reading depends on the browser cache; avoid clearing site data.';
       return '${edition.bestUseLabel}. This edition is bundled with the app and always available offline.';
     }
     if (isOfflinePackDownloading(edition)) {
@@ -3912,7 +4328,8 @@ class QuranReaderController extends ChangeNotifier {
     return '${edition.bestUseLabel}. No admin-managed pack is active yet.';
   }
 
-  Future<void> downloadOfflineEditionPack(MushafEdition edition) async {
+  Future<void> downloadOfflineEditionPack(MushafEdition edition, {bool repair = false}) async {
+    if (_clearingArchiveCache) throw StateError('Wait for temporary cache cleanup to finish.');
     if (_offlinePackProgress.containsKey(edition)) {
       return;
     }
@@ -3921,6 +4338,7 @@ class QuranReaderController extends ChangeNotifier {
       throw StateError('Wi-Fi-only downloads are enabled. Connect to Wi-Fi to continue.');
     }
     if (_isDisposed || _offlinePackProgress.containsKey(edition)) return;
+    if (_clearingArchiveCache) throw StateError('Wait for temporary cache cleanup to finish.');
     final cancelToken = CancelToken();
     _offlinePackCancelTokens[edition] = cancelToken;
     _packTransferProgress.remove(edition);
@@ -3934,6 +4352,7 @@ class QuranReaderController extends ChangeNotifier {
       await _repository.downloadOfflinePack(
         edition,
         cancelToken: cancelToken,
+        repair: repair,
         onTransferProgress: (progress) {
           if (!_isDisposed) _packTransferProgress[edition] = progress;
         },
@@ -3958,7 +4377,9 @@ class QuranReaderController extends ChangeNotifier {
           notifyListeners();
         },
       );
+      ReaderAnalyticsService.instance.technicalResult('scan_download', 'completed');
     } catch (error) {
+      ReaderAnalyticsService.instance.technicalResult('scan_download', 'failed');
       if (cancelToken.cancelError?.error == QuranPackDownloadStop.pause) {
         throw StateError('Download paused. Saved data is kept for resume.');
       }

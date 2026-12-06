@@ -1,10 +1,12 @@
 @TestOn('browser')
 library;
 
+import 'dart:html' as html;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/core/services/browser_file_store.dart';
 import 'package:my_flutter_app/features/quran_reader/data/services/quran_asset_pack_catalog_service.dart';
@@ -15,6 +17,22 @@ import 'package:my_flutter_app/features/quran_reader/domain/models/reader_admin_
 import 'package:my_flutter_app/features/quran_reader/domain/models/reader_settings.dart';
 
 void main() {
+  if (const bool.fromEnvironment('OFFLINE_BROWSER_PROBE')) {
+    WidgetsFlutterBinding.ensureInitialized();
+    final check = _runOfflineProbe();
+    runApp(MaterialApp(home: Scaffold(body: FutureBuilder<void>(
+      future: check,
+      builder: (context, result) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: SelectableText(result.hasError
+          ? 'FAIL: ${result.error}'
+          : result.connectionState == ConnectionState.done
+            ? 'PASS: cancelled final chunk read cleans up after a storage failure'
+            : 'RUNNING: offline download regression'),
+      ),
+    ))));
+    return;
+  }
   final store = BrowserFileStore.instance;
   const edition = MushafEdition.lines13;
   late Dio dio;
@@ -98,6 +116,10 @@ void main() {
     expect(store.manifests['partial:${edition.storageValue}:manifest'], isNull);
   });
 
+  test('cancelled final chunk read cleans up after an asynchronous storage failure', () async {
+    await _checkCancelledFinalRead(store, dio);
+  });
+
   test('post-commit cleanup failure preserves published ZIP and page packs', () async {
     service = QuranOfflinePackService(dio: dio, catalogService: _NoZipCatalog(),
       resumableDownloadService: _FailingCleanupDownloads(dio));
@@ -112,6 +134,46 @@ void main() {
     expect((await service.loadDownloadedZipPacks())[edition]?.version, 'v1');
     expect(service.localFilePathForPage(edition: edition, pack: pages, importedPageNumber: 1), isNotNull);
   });
+}
+
+Future<void> _runOfflineProbe() async {
+  final store = BrowserFileStore.instance;
+  final dio = Dio()..httpClientAdapter = _PackAdapter();
+  final prefix = 'partial:${MushafEdition.lines13.storageValue}:';
+  try {
+    await store.initialize();
+    await store.removePrefix(prefix);
+    await _checkCancelledFinalRead(store, dio);
+  } finally {
+    dio.close(force: true);
+    await store.removePrefix(prefix);
+  }
+}
+
+Future<void> _checkCancelledFinalRead(BrowserFileStore store, Dio dio) async {
+  final downloads = QuranResumableDownloadService(dio);
+  const pack = QuranZipAssetPack(edition: MushafEdition.lines13,
+    key: '13_line', url: 'https://example.com/13_line.zip');
+  await downloads.downloadBrowser(pack: pack, version: 'v1');
+  final prefix = 'partial:${pack.edition.storageValue}:';
+  final database = await html.window.indexedDB!.open('quran_reader_offline');
+  final transaction = database.transaction('files', 'readwrite');
+  await transaction.objectStore('files').delete('${prefix}chunk:0');
+  await transaction.completed;
+  database.close();
+  if (store.bytesForPrefix('${prefix}chunk:') == 0) {
+    throw StateError('The cached chunk must exist before its read fails.');
+  }
+  final token = CancelToken();
+  final pending = downloads.downloadBrowser(pack: pack, version: 'v1',
+    cancelToken: token);
+  token.cancel(QuranPackDownloadStop.cancel);
+  Object? failure;
+  try { await pending; } catch (error) { failure = error; }
+  if (failure is! StateError) throw StateError('Expected the missing chunk read to fail.');
+  if (store.manifests['${prefix}manifest'] != null || store.bytesForPrefix(prefix) != 0) {
+    throw StateError('Cancellation left a stale download checkpoint.');
+  }
 }
 
 class _FailingCleanupDownloads extends QuranResumableDownloadService {

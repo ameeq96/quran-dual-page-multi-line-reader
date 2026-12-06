@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -41,7 +42,8 @@ Future<String> fingerprintReaderScan(ui.Image image) async {
 }
 
 class ReaderPinEditingScope extends InheritedWidget {
-  const ReaderPinEditingScope({super.key, required super.child});
+  const ReaderPinEditingScope({super.key, required super.child, this.initialKind = ReaderPagePinKind.note});
+  final ReaderPagePinKind initialKind;
   static bool enabled(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ReaderPinEditingScope>() != null;
   @override
@@ -75,6 +77,7 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
   ReaderPagePinKind _kind = ReaderPagePinKind.note;
   ReaderPagePin? _movingPin;
   bool _editing = false;
+  bool _initialKindSet = false;
   bool _busy = false;
   int _generation = 0;
 
@@ -87,11 +90,16 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
   void initState() {
     super.initState();
     _profileId = ReaderProfileStore.instance.activeId;
+    ReaderPagePinStore.changes.addListener(_refreshPins);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_initialKindSet) {
+      _kind = context.dependOnInheritedWidgetOfExactType<ReaderPinEditingScope>()?.initialKind ?? ReaderPagePinKind.note;
+      _initialKindSet = true;
+    }
     _resolveDisplayedImage();
   }
 
@@ -176,11 +184,11 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
     return result.future;
   }
 
-  Future<void> _loadPins(int generation) async {
+  Future<void> _loadPins(int generation, {bool verifyImage = true}) async {
     try {
       final pins = await _store.load();
       if (!mounted || generation != _generation || (pins.isEmpty && _imageIdentity == null)) return;
-      final identity = await _resolveIdentity();
+      final identity = !verifyImage && _imageIdentity != null ? _imageIdentity! : await _resolveIdentity();
       if (!mounted || generation != _generation) return;
       setState(() {
         if (_imageIdentity != null && _imageIdentity != identity) {
@@ -193,6 +201,10 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
         _pins = pins.where((entry) => entry.imageIdentity == identity).toList();
       });
     } catch (_) { /* Existing annotations remain stored if a scan is unavailable. */ }
+  }
+
+  void _refreshPins() {
+    if (mounted && _imageSize != null && _profileId == ReaderProfileStore.instance.activeId) unawaited(_loadPins(_generation, verifyImage: false));
   }
 
   void _message(String text) {
@@ -217,6 +229,45 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
     finally { if (mounted && generation == _generation) setState(() => _busy = false); }
   }
 
+  String _pinLabel(ReaderPagePinKind kind) => switch (kind) {
+    ReaderPagePinKind.note => 'Note pin',
+    ReaderPagePinKind.mistake => 'Mistake pin',
+    ReaderPagePinKind.readingPosition => 'Reading position',
+  };
+
+  IconData _pinIcon(ReaderPagePinKind kind) => switch (kind) {
+    ReaderPagePinKind.note => Icons.sticky_note_2_outlined,
+    ReaderPagePinKind.mistake => Icons.flag_rounded,
+    ReaderPagePinKind.readingPosition => Icons.arrow_left_rounded,
+  };
+
+  Future<void> _showNotebook() async {
+    final location = _location;
+    final pins = List<ReaderPagePin>.from(_pins)
+      ..sort((a, b) => a.y.compareTo(b.y));
+    await showModalBottomSheet<String>(context: context, isScrollControlled: true,
+      showDragHandle: true, builder: (context) => SafeArea(child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .65,
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
+          Text(tr(context, 'Page notebook'), style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(tr(context, 'Page {page}', args: {'page': widget.pageNumber})),
+          const SizedBox(height: 12),
+          if (pins.isEmpty) Text(tr(context, 'No notes on this scan yet.')),
+          for (final pin in pins) Card(child: ListTile(
+            leading: Icon(_pinIcon(pin.kind)),
+            title: Text(tr(context, _pinLabel(pin.kind))),
+            subtitle: pin.note.isEmpty ? null : Text(pin.note),
+            onTap: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_tap', !_editing || _busy ? null : () => Navigator.pop(context, pin.id)),
+          )),
+        ])))).then((id) async {
+          if (id == null || !mounted || !_editing || _location != location) return;
+          for (final pin in _pins) {
+            if (pin.id == id) { await _editPin(pin: pin); break; }
+          }
+        });
+  }
+
   Future<void> _editPin({ReaderPagePin? pin, Offset? point}) async {
     final identity = _imageIdentity;
     if (identity == null || _busy || !mounted) return;
@@ -236,15 +287,15 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
               Text(tr(context, 'You chose this position manually. Pins do not identify an Ayah. Saved on this device for the current profile.')),
               const SizedBox(height: 12),
               Wrap(spacing: 8, children: ReaderPagePinKind.values.map((value) => ChoiceChip(
-                label: Text(tr(context, value == ReaderPagePinKind.note ? 'Note pin' : 'Mistake pin')),
-                selected: kind == value, onSelected: saving ? null : (_) => update(() => kind = value))).toList()),
+                label: Text(tr(context, _pinLabel(value))),
+                selected: kind == value, onSelected: ReaderAnalyticsService.instance.change('reader_page_pin_overlay.on_selected', saving ? null : (_) => update(() => kind = value)))).toList()),
               const SizedBox(height: 12),
-              _PinNoteField(initialText: note, enabled: !saving, onChanged: (value) => note = value),
+              _PinNoteField(initialText: note, enabled: !saving, onChanged: ReaderAnalyticsService.instance.change('reader_page_pin_overlay.on_changed', (value) => note = value)!),
               if (error != null) Text(tr(context, error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ]))),
           actions: [
-            if (pin != null) TextButton(onPressed: saving ? null : () => Navigator.of(dialogContext).pop('move'), child: Text(tr(context, 'Move pin'))),
-            if (pin != null) TextButton(onPressed: saving ? null : () async {
+            if (pin != null) TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed', saving ? null : () => Navigator.of(dialogContext).pop('move')), child: Text(tr(context, 'Move pin'))),
+            if (pin != null) TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_2', saving ? null : () async {
               update(() { saving = true; error = null; });
               try {
                 if (_location != location || _imageIdentity != identity) throw StateError('Page changed.');
@@ -253,9 +304,9 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
                   Navigator.of(dialogContext).pop('changed');
                 }
               } catch (_) { if (dialogContext.mounted) update(() { saving = false; error = 'Manual pin could not be saved. Try again.'; }); }
-            }, child: Text(tr(context, 'Delete pin'))),
-            TextButton(onPressed: saving ? null : () => Navigator.of(dialogContext).pop(), child: Text(tr(context, 'Cancel'))),
-            FilledButton(onPressed: saving ? null : () async {
+            }), child: Text(tr(context, 'Delete pin'))),
+            TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_3', saving ? null : () => Navigator.of(dialogContext).pop()), child: Text(tr(context, 'Cancel'))),
+            FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_4', saving ? null : () async {
               update(() { saving = true; error = null; });
               try {
                 if (_location != location || _imageIdentity != identity) throw StateError('Page changed.');
@@ -267,7 +318,7 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
                   Navigator.of(dialogContext).pop('changed');
                 }
               } catch (_) { if (dialogContext.mounted) update(() { saving = false; error = 'Manual pin could not be saved. Try again.'; }); }
-            }, child: Text(tr(context, saving ? 'Saving…' : 'Save pin'))),
+            }), child: Text(tr(context, saving ? 'Saving…' : 'Save pin'))),
           ],
         ))));
       if (!mounted || _location != location || ReaderProfileStore.instance.activeId != _profileId) return;
@@ -303,7 +354,7 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
   }
 
   @override
-  void dispose() { _removeDisplayListener(); super.dispose(); }
+  void dispose() { ReaderPagePinStore.changes.removeListener(_refreshPins); _removeDisplayListener(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
@@ -311,36 +362,45 @@ class _ReaderPagePinOverlayState extends State<ReaderPagePinOverlay> {
     return Stack(fit: StackFit.expand, children: [
       widget.child,
       if (_editing) Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque,
-        onTapUp: _busy ? null : (details) => _place(details.localPosition, rect), child: const SizedBox.expand())),
+        onTapUp: ReaderAnalyticsService.instance.change('reader_page_pin_overlay.on_tap_up', _busy ? null : (details) => _place(details.localPosition, rect)), child: const SizedBox.expand())),
       if (!rect.isEmpty) for (final pin in _pins)
-        Positioned(left: ReaderPinGeometry.localPoint(Offset(pin.x, pin.y), rect).dx - 16,
+        Positioned(left: pin.kind == ReaderPagePinKind.readingPosition
+              ? rect.right - 16
+              : ReaderPinGeometry.localPoint(Offset(pin.x, pin.y), rect).dx - 16,
           top: ReaderPinGeometry.localPoint(Offset(pin.x, pin.y), rect).dy - 16,
           child: IgnorePointer(ignoring: !_editing || _busy, child: SizedBox(width: 32, height: 32, child: IconButton(
             visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            onPressed: () => _editPin(pin: pin), tooltip: tr(context, pin.kind == ReaderPagePinKind.note ? 'Manual note pin' : 'Manual mistake pin'),
+            onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_5', () => _editPin(pin: pin)), tooltip: tr(context, switch (pin.kind) { ReaderPagePinKind.note => 'Manual note pin', ReaderPagePinKind.mistake => 'Manual mistake pin', ReaderPagePinKind.readingPosition => 'Reading position' }),
             style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.surface,
-              foregroundColor: pin.kind == ReaderPagePinKind.note ? const Color(0xFF146C5E) : const Color(0xFFAD3030)),
-            icon: Icon(pin.kind == ReaderPagePinKind.note ? Icons.sticky_note_2_outlined : Icons.flag_rounded, size: 19))))),
-       if (widget.allowEditing) Positioned(top: 6, right: 6, child: Material(color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
-        borderRadius: BorderRadius.circular(20), child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (!_editing) IconButton(visualDensity: VisualDensity.compact,
-            tooltip: tr(context, 'Manual notes and mistake pins'), onPressed: _busy ? null : _startEditing,
+              foregroundColor: pin.kind == ReaderPagePinKind.mistake ? const Color(0xFFAD3030) : const Color(0xFF146C5E)),
+            icon: Icon(_pinIcon(pin.kind), size: 19))))),
+       if (widget.allowEditing || _pins.isNotEmpty) Positioned(top: 6, right: 6, child: Material(color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
+        borderRadius: BorderRadius.circular(20), child: Wrap(children: [
+          IconButton(visualDensity: VisualDensity.compact,
+            tooltip: tr(context, 'Page notebook'), onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.show_notebook', _busy ? null : _showNotebook),
+            icon: const Icon(Icons.menu_book_outlined, size: 20)),
+          if (!_editing && widget.allowEditing) IconButton(visualDensity: VisualDensity.compact,
+            tooltip: tr(context, 'Manual notes and mistake pins'), onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.start_editing', _busy ? null : _startEditing),
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_location_alt_outlined, size: 20)),
           if (_editing) ...[
             IconButton(visualDensity: VisualDensity.compact, tooltip: tr(context, 'Note pin'),
-              isSelected: _kind == ReaderPagePinKind.note, onPressed: _busy ? null : () => setState(() { _kind = ReaderPagePinKind.note; _movingPin = null; }),
+              isSelected: _kind == ReaderPagePinKind.note, onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_6', _busy ? null : () => setState(() { _kind = ReaderPagePinKind.note; _movingPin = null; })),
               icon: const Icon(Icons.sticky_note_2_outlined, size: 18)),
             IconButton(visualDensity: VisualDensity.compact, tooltip: tr(context, 'Mistake pin'),
-              isSelected: _kind == ReaderPagePinKind.mistake, onPressed: _busy ? null : () => setState(() { _kind = ReaderPagePinKind.mistake; _movingPin = null; }),
+              isSelected: _kind == ReaderPagePinKind.mistake, onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_7', _busy ? null : () => setState(() { _kind = ReaderPagePinKind.mistake; _movingPin = null; })),
               icon: const Icon(Icons.flag_outlined, size: 18)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: tr(context, 'Reading position'),
+              isSelected: _kind == ReaderPagePinKind.readingPosition,
+              onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_8', _busy ? null : () => setState(() { _kind = ReaderPagePinKind.readingPosition; _movingPin = null; })),
+              icon: const Icon(Icons.bookmark_border_rounded, size: 18)),
             IconButton(visualDensity: VisualDensity.compact, tooltip: tr(context, 'Finish placing pins'),
-              onPressed: _busy ? null : () => setState(() { _editing = false; _movingPin = null; }), icon: const Icon(Icons.check_rounded, size: 20)),
+              onPressed: ReaderAnalyticsService.instance.action('reader_page_pin_overlay.on_pressed_9', _busy ? null : () => setState(() { _editing = false; _movingPin = null; })), icon: const Icon(Icons.check_rounded, size: 20)),
           ],
         ]))),
       if (_editing) Positioned(bottom: 6, left: 6, right: 6, child: IgnorePointer(child: DecoratedBox(
         decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface.withValues(alpha: .94), borderRadius: BorderRadius.circular(8)),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), child: Text(
-          tr(context, _movingPin != null ? 'Tap the new position for this pin.' : 'Tap the scan to place a manual pin.'),
+          tr(context, _movingPin != null ? 'Tap the new position for this pin.' : _kind == ReaderPagePinKind.readingPosition ? 'Tap the line you reached. The marker stays at the page edge.' : 'Tap the scan to place a manual pin.'),
           textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall))))),
     ]);
   });
@@ -361,6 +421,6 @@ class _PinNoteFieldState extends State<_PinNoteField> {
   void dispose() { _input.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => TextField(controller: _input, enabled: widget.enabled,
-    onChanged: widget.onChanged, maxLength: 2000, minLines: 3, maxLines: 7,
+    onChanged: ReaderAnalyticsService.instance.change('reader_page_pin_overlay.on_changed_2', widget.onChanged), maxLength: 2000, minLines: 3, maxLines: 7,
     decoration: InputDecoration(labelText: tr(context, 'Pin note (optional)'), alignLabelWithHint: true));
 }

@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -39,7 +40,7 @@ class QuranSearchScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final themeData = nightMode ? AppTheme.dark() : AppTheme.light();
 
-    return Theme(
+    return ReaderAnalyticsScreen(name: showTabs ? 'quran_search' : initialTab == 0 ? 'surah_index' : 'juz_index', child: Theme(
       data: themeData,
       child: Builder(
         builder: (context) {
@@ -97,6 +98,6 @@ class QuranSearchScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }

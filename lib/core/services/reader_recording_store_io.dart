@@ -8,6 +8,9 @@ import 'package:flutter/widgets.dart';
 
 import 'reader_recording_store.dart';
 
+ReaderRecordingStore createRecordingStore(String profileId, ReaderRecordingLimits limits) =>
+    _LessonRecordingStore(profileId, limits);
+
 ReaderRecordingStore createLessonRecordingStore(String profileId, ReaderRecordingLimits limits) =>
     _LessonRecordingStore(profileId, limits);
 
@@ -123,15 +126,26 @@ class _LessonRecordingStore extends ReaderRecordingStore with WidgetsBindingObse
   @override
   Future<void> play(String id) => _play([id]);
   @override
+  Future<void> playFrom(String id, Duration position) async {
+    final generation = _generation;
+    await refresh();
+    if (_disposed || generation != _generation) return;
+    final recording = _recordings.where((r) => r.id == id).firstOrNull;
+    if (recording == null || !ReaderRecordingStore.validPlaybackPosition(recording,position)) {
+      throw const ReaderRecordingFailure('Choose a timestamp inside this recording.');
+    }
+    await _play([id],startMillis:position.inMilliseconds);
+  }
+  @override
   Future<void> compare(String first, String second) async {
     if (first == second) throw const ReaderRecordingFailure('Choose two different lesson recordings.');
     await _play([first, second]);
   }
-  Future<void> _play(List<String> ids) async {
+  Future<void> _play(List<String> ids, {int startMillis = 0}) async {
     if (ids.any((id) => !ReaderLocalRecording.validId(id))) throw const ReaderRecordingFailure('Lesson recording not found.');
     stopPlayback();
     final generation = _generation;
-    await _invoke<Object?>('storePlay', {'ids': ids});
+    await _invoke<Object?>('storePlay', {'ids': ids, 'startMillis': startMillis});
     if (_disposed || generation != _generation) return;
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => unawaited(_poll()));
     await _poll();

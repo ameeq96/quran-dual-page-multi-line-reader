@@ -1,3 +1,7 @@
+import '../../../../core/storage/reader_profile_store.dart';
+import '../../data/services/reader_listening_store.dart';
+import 'reader_listening_tools_screen.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,77 +30,29 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
   late final PageController _pageController;
   int _currentIndex = 0;
   bool _finishing = false;
+  bool _choosingLanguage = true;
+  bool _startListening = false;
+  ReaderLanguage _selectedLanguage = ReaderLocalization.instance.language ==
+          ReaderLanguage.romanUrdu
+      ? ReaderLanguage.english
+      : ReaderLocalization.instance.language;
 
   /// The first page staggers in once; it must not replay when swiping back.
   bool _introPlayed = false;
 
   static const List<_OnboardingItem> _items = <_OnboardingItem>[
-    _OnboardingItem(
-      title: 'Read your way',
-      subtitle:
-          'Switch between multiple Mushaf editions, portrait and landscape reading, and paper-style day or night mode.',
-      icon: Icons.auto_stories_rounded,
-      highlights: <String>[
-        '10, 13, 14, 15, 16, and 17 line Mushaf support',
-        'Portrait single-page and landscape spread reading',
-        'Day mode, night mode, and reading surface controls',
-      ],
-    ),
-    _OnboardingItem(
-      title: 'Jump anywhere fast',
-      subtitle:
-          'Find what you need quickly from Surah index, Juz index, exact page jump, bookmarks, and page thumbnails.',
-      icon: Icons.travel_explore_rounded,
-      highlights: <String>[
-        'Surah, Juz, Ayah, and text search',
-        'Go to page and thumbnail preview navigation',
-        'Resume reading and saved bookmarks',
-      ],
-    ),
-    _OnboardingItem(
-      title: 'Study and listen',
-      subtitle:
-          'Use audio recitation, insights, Kanzul Iman study mode, and compare editions side by side for deeper study.',
-      icon: Icons.headphones_rounded,
-      highlights: <String>[
-        'Qari selection, play, pause, stop, and repeat',
-        'Insights, notes, favorites, and daily target tracking',
-        'Compare editions and Kanzul Iman study pages',
-      ],
-    ),
-    _OnboardingItem(
-      title: 'Use AI study tools',
-      subtitle:
-          'Open AI Studio for page explanations, study notes, semantic search, memorization review, and quick tafsir help.',
-      icon: Icons.auto_awesome_rounded,
-      highlights: <String>[
-        'Explain the current page in simple language',
-        'Generate notes, reflections, and teaching points',
-        'Use AI smart search, hifz coach, and tajweed guidance',
-      ],
-    ),
-    _OnboardingItem(
-      title: 'Plan, revise, and scale',
-      subtitle:
-          'Use the new plans hub for reading goals, hifz revision, accessibility, and backup-ready sync settings.',
-      icon: Icons.insights_outlined,
-      highlights: <String>[
-        'Reading plans for steady flow, Ramadan, 30-day khatam, and custom goals',
-        'Weak-page hifz tracking and quick revision queue',
-        'AI depth modes, larger text, and backup export',
-      ],
-    ),
-    _OnboardingItem(
-      title: 'Built for daily use',
-      subtitle:
-          'Track streaks, continue from your last page, and keep everything ready from the home menu.',
-      icon: Icons.verified_rounded,
-      highlights: <String>[
-        'Daily target and khatam progress',
-        'Reader dashboard and quick access tools',
-        'Optimized reader flow for fast opening and smooth navigation',
-      ],
-    ),
+    _OnboardingItem(title: 'Read the Quran',
+      subtitle: 'Continue from your last page, or choose a Surah to begin.',
+      icon: Icons.menu_book_outlined,
+      highlights: ['Choose your preferred Quran edition', 'Turn your phone for two pages', 'Save a page to return later']),
+    _OnboardingItem(title: 'Listen to recitation',
+      subtitle: 'Choose a Surah and a reciter, then tap play.',
+      icon: Icons.headphones_outlined,
+      highlights: ['Read and listen at your own pace', 'Set a sleep timer', 'Download audio before listening offline']),
+    _OnboardingItem(title: 'Everything has its place',
+      subtitle: 'Use the four tabs below to find what you need.',
+      icon: Icons.apps_outlined,
+      highlights: ['Quran for reading, Listen for recitation', 'Prayer for times and Azan', 'More for learning, downloads and settings']),
   ];
 
   @override
@@ -143,7 +99,7 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
+    return ReaderAnalyticsScreen(name: 'quran_onboarding', child: AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
         widget.controller.settingsListenable,
         widget.controller.contentListenable,
@@ -165,6 +121,113 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
           child: Builder(
             builder: (context) {
               final theme = Theme.of(context);
+              if (_choosingLanguage) {
+                return Scaffold(
+                  backgroundColor: theme.scaffoldBackgroundColor,
+                  body: SafeArea(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Icon(Icons.language_rounded, size: 48,
+                                  color: theme.colorScheme.primary),
+                              const SizedBox(height: 24),
+                              Text('Choose your language',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.headlineSmall),
+                              const SizedBox(height: 8),
+                              const Text('اپنی زبان منتخب کریں',
+                                  textDirection: TextDirection.rtl,
+                                  textAlign: TextAlign.center),
+                              const Text('اختر لغتك',
+                                  textDirection: TextDirection.rtl,
+                                  textAlign: TextAlign.center),
+                              const SizedBox(height: 24),
+                              TextButton.icon(icon: const Icon(Icons.volume_up_outlined),
+                                label: Text(switch (_selectedLanguage) { ReaderLanguage.urdu => 'رہنمائی سنیں', ReaderLanguage.arabic => 'استمع إلى الدليل', _ => 'Listen to guide' }),
+                                onPressed: _finishing ? null : () async {
+                                  await ReaderLocalization.instance.setLanguage(_selectedLanguage);
+                                  if (!context.mounted) return;
+                                  await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReaderListeningToolsScreen(controller: widget.controller)));
+                                }),
+                              for (final language in const [
+                                ReaderLanguage.english,
+                                ReaderLanguage.urdu,
+                                ReaderLanguage.arabic,
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: ListTile(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                      side: BorderSide(
+                                        color: _selectedLanguage == language
+                                            ? theme.colorScheme.primary
+                                            : theme.colorScheme.outlineVariant),
+                                    ),
+                                    selected: _selectedLanguage == language,
+                                    title: Text(language.label,
+                                      textDirection: language == ReaderLanguage.english
+                                          ? TextDirection.ltr : TextDirection.rtl),
+                                    trailing: Icon(_selectedLanguage == language
+                                        ? Icons.radio_button_checked
+                                        : Icons.radio_button_unchecked),
+                                    onTap: ReaderAnalyticsService.instance.action('quran_onboarding_screen.on_tap', _finishing ? null : () => setState(() {
+                                      _selectedLanguage = language;
+                                    })),
+                                  ),
+                                ),
+                              const SizedBox(height: 12),
+                              Wrap(spacing: 12, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                                ChoiceChip(selected: !_startListening, avatar: const Icon(Icons.menu_book_outlined),
+                                  label: Text(switch (_selectedLanguage) { ReaderLanguage.urdu => 'پڑھنا ہے', ReaderLanguage.arabic => 'أريد القراءة', _ => 'I want to read' }),
+                                  onSelected: _finishing ? null : (_) => setState(() => _startListening = false)),
+                                ChoiceChip(selected: _startListening, avatar: const Icon(Icons.headphones_outlined),
+                                  label: Text(switch (_selectedLanguage) { ReaderLanguage.urdu => 'سننا ہے', ReaderLanguage.arabic => 'أريد الاستماع', _ => 'I want to listen' }),
+                                  onSelected: _finishing ? null : (_) => setState(() => _startListening = true)),
+                              ]),
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                onPressed: ReaderAnalyticsService.instance.action('quran_onboarding_screen.on_pressed', _finishing ? null : () async {
+                                  setState(() => _finishing = true);
+                                  try {
+                                    await ReaderLocalization.instance
+                                        .setLanguage(_selectedLanguage);
+                                    if (!mounted) return;
+                                    final listening = ReaderListeningStore(profileId: ReaderProfileStore.instance.activeId);
+                                    try { await listening.setAudioFirst(_startListening); }
+                                    finally { listening.dispose(); }
+                                    if (!mounted) return;
+                                    await widget.onComplete();
+                                    if (mounted) setState(() => _choosingLanguage = false);
+                                  } catch (_) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(tr(context,
+                                          'Unable to save interface language.'))),
+                                    );
+                                  } finally {
+                                    if (mounted) setState(() => _finishing = false);
+                                  }
+                                }),
+                                child: Text(switch (_selectedLanguage) {
+                                  ReaderLanguage.urdu => 'جاری رکھیں',
+                                  ReaderLanguage.arabic => 'متابعة',
+                                  _ => 'Continue',
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
               final size = MediaQuery.sizeOf(context);
               final compact = size.width < 420 || size.height < 760;
               // Landscape phones: too little height to stack everything.
@@ -180,7 +243,7 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
               );
               final button = AppPressable(
                 child: FilledButton.icon(
-                  onPressed: _finishing ? null : _next,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_onboarding_screen.next', _finishing ? null : _next),
                   style: FilledButton.styleFrom(
                     minimumSize: Size(short ? 208 : 64, 56),
                     padding: const EdgeInsets.symmetric(
@@ -268,14 +331,14 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
                                 child: PageView.builder(
                                   controller: _pageController,
                                   itemCount: _items.length,
-                                  onPageChanged: (index) {
+                                  onPageChanged: ReaderAnalyticsService.instance.change('quran_onboarding_screen.on_page_changed', (index) {
                                     setState(() {
                                       _currentIndex = index;
                                       if (index != 0) {
                                         _introPlayed = true;
                                       }
                                     });
-                                  },
+                                  }),
                                   itemBuilder: (context, index) {
                                     // The gutter lives inside the page so the
                                     // card's shadow and rounded corners are
@@ -345,7 +408,7 @@ class _QuranOnboardingScreenState extends State<QuranOnboardingScreen> {
           ),
         );
       },
-    );
+    ));
   }
 }
 
@@ -427,7 +490,7 @@ class _OnboardingHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                tr(context, 'Welcome to Quran Pak Dual Page Reader'),
+                tr(context, 'Welcome to Quran Pak 16 Line: Dual Page'),
                 style:
                     (short
                             ? theme.textTheme.titleSmall
@@ -453,7 +516,7 @@ class _OnboardingHeader extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         TextButton(
-          onPressed: onSkip,
+          onPressed: ReaderAnalyticsService.instance.action('quran_onboarding_screen.on_pressed_2', onSkip),
           style: TextButton.styleFrom(
             minimumSize: const Size(56, 48),
             tapTargetSize: MaterialTapTargetSize.padded,
@@ -954,7 +1017,7 @@ class _HighlightRow extends StatelessWidget {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: theme.colorScheme.onSurface,
-                  height: 1.35,
+                  height: AppTheme.scriptLineHeight(1.35),
                 ),
               ),
             ),

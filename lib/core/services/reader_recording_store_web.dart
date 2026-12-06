@@ -230,17 +230,29 @@ class _BrowserRecordingStore extends ReaderRecordingStore {
     await _play([first, second]);
   }
 
-  Future<void> _play(List<String> ids) async {
+  @override
+  Future<void> playFrom(String id, Duration position) async {
+    final generation = _playGeneration;
+    await refresh();
+    if (_disposed || generation != _playGeneration) return;
+    final recording = recordings.where((r) => r.id == id).firstOrNull;
+    if (recording == null || !ReaderRecordingStore.validPlaybackPosition(recording,position)) {
+      throw const ReaderRecordingFailure('Choose a timestamp inside this recording.');
+    }
+    await _play([id], startMillis: position.inMilliseconds);
+  }
+
+  Future<void> _play(List<String> ids, {int startMillis = 0}) async {
     if (_disposed || ids.any((id) => !ReaderLocalRecording.validId(id))) {
       throw const ReaderRecordingFailure('Recording not found.');
     }
     stopPlayback();
     _error = null;
     final generation = _playGeneration;
-    await _playItem(ids, 0, generation);
+    await _playItem(ids, 0, generation, startMillis: startMillis);
   }
 
-  Future<void> _playItem(List<String> ids, int index, int generation) async {
+  Future<void> _playItem(List<String> ids, int index, int generation, {int startMillis = 0}) async {
     try {
       await _open();
       if (_disposed || generation != _playGeneration) return;
@@ -278,6 +290,15 @@ class _BrowserRecordingStore extends ReaderRecordingStore {
         stopPlayback();
       }));
       _publish();
+      if (startMillis > 0) {
+        audio.preload = 'auto';
+        if (audio.readyState == 0) await audio.onLoadedMetadata.first.timeout(const Duration(seconds: 8));
+        if (_disposed || generation != _playGeneration) return;
+        if (!audio.duration.isFinite || startMillis / 1000 >= audio.duration) {
+          throw const ReaderRecordingFailure('Choose a timestamp inside this recording.');
+        }
+        audio.currentTime = startMillis / 1000;
+      }
       await audio.play();
       if (_disposed || generation != _playGeneration) audio.pause();
     } catch (error) {

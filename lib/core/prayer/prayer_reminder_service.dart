@@ -119,6 +119,7 @@ class PrayerReminderService extends ChangeNotifier {
     }
     catch (e) {
       error = e is FormatException ? e.message : e is PlatformException ? e.message ?? 'Prayer service is unavailable.' :
+          e is TimeoutException ? 'Prayer request timed out. Retry or choose a city manually.' :
           'Prayer settings could not be applied. Check location, permissions and connection.';
       return false;
     } finally { busy = false; notifyListeners(); }
@@ -282,7 +283,12 @@ class PrayerReminderService extends ChangeNotifier {
   void dismissCurrentEvent() { currentEvent = null; notifyListeners(); }
   Future<void> refresh() async {
     if (!loaded) { await initialize(); return; }
-    try { await _serial(() async { _status = await _platform.status(); _calculate(); }); }
+    try { await _serial(() async {
+      _status = await _platform.status();
+      _calculate();
+      final nativeError = _status['error'];
+      error = nativeError is String && nativeError.isNotEmpty ? nativeError : null;
+    }); }
     catch (_) { error = 'Prayer service is unavailable. Retry from settings.'; }
     if (isWeb && _push != null) unawaited(_push!.refresh());
     notifyListeners();

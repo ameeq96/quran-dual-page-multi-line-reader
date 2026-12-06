@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -40,7 +41,7 @@ Future<int?> showJumpToPageDialog(
                 hintText: tr(context, '1 - $maxPage'),
                 errorText: errorText == null ? null : tr(context, errorText!),
               ),
-              onSubmitted: (_) {
+              onSubmitted: ReaderAnalyticsService.instance.change('jump_to_page_dialog.text', (_) {
                 final page = int.tryParse(controller.text);
                 if (page == null || page < 1 || page > maxPage) {
                   setState(() {
@@ -49,14 +50,14 @@ Future<int?> showJumpToPageDialog(
                   return;
                 }
                 Navigator.of(context).pop(page);
-              },
+              }),
             ),
             actions: [
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: ReaderAnalyticsService.instance.action('jump_to_page_dialog.on_pressed', () => Navigator.of(context).pop()),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 48),
                       ),
@@ -66,7 +67,7 @@ Future<int?> showJumpToPageDialog(
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed: () {
+                      onPressed: ReaderAnalyticsService.instance.action('jump_to_page_dialog.text_2', () {
                         final page = int.tryParse(controller.text);
                         if (page == null || page < 1 || page > maxPage) {
                           setState(() {
@@ -75,7 +76,7 @@ Future<int?> showJumpToPageDialog(
                           return;
                         }
                         Navigator.of(context).pop(page);
-                      },
+                      }),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(0, 48),
                       ),

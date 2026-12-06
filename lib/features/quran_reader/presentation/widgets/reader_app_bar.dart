@@ -1,13 +1,22 @@
+import 'dart:async';
+import '../../../../core/services/reader_voice_commands.dart';
+import 'reader_voice_assistant.dart';
+import '../../../../core/storage/reader_preferences.dart';
+import '../../../../core/storage/reader_profile_store.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../domain/models/reader_settings.dart';
 
 import '../controllers/quran_reader_controller.dart';
 
 enum ReaderMoreAction {
+  voiceControl,
+  pageHifz,
   dashboard,
   growthHub,
   insights,
@@ -39,6 +48,10 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.onOpenManualPins,
     this.onOpenPageReport,
     this.onToggleFullscreen,
+    this.onTogglePageHifz,
+    this.pageHifzActive = false,
+    this.onMoreMenuOpened,
+    this.onMoreMenuClosed,
     this.bottom,
   });
 
@@ -57,6 +70,10 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onOpenManualPins;
   final VoidCallback? onOpenPageReport;
   final VoidCallback? onToggleFullscreen;
+  final VoidCallback? onTogglePageHifz;
+  final bool pageHifzActive;
+  final VoidCallback? onMoreMenuOpened;
+  final VoidCallback? onMoreMenuClosed;
   final PreferredSizeWidget? bottom;
 
   @override
@@ -103,7 +120,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
               children: [
                 IconButton(
                   tooltip: tr(context, 'Back'),
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed', () => Navigator.of(context).maybePop()),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints.tightFor(
                     width: 48,
@@ -118,6 +135,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                     compact: compact,
                   ),
                 ),
+                const ReaderVoiceControlButton(),
                 SizedBox(width: compact ? 6 : 12),
                 if (size.width >= 600) ...[
                   Container(
@@ -134,7 +152,13 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                       final secondaryLabel = portraitMode
                           ? controller.pageProgressLabel
                           : controller.spreadProgressLabel;
-                      final title = controller.currentChapterSummary?.nameSimple ?? 'Quran Reader';
+                      final currentChapter = controller.currentChapterSummary;
+                      final title = currentChapter == null
+                          ? 'Quran Pak 16 Line: Dual Page'
+                          : ReaderMessages.of(context).surahName(
+                              simple: currentChapter.nameSimple,
+                              arabic: currentChapter.nameArabic,
+                            );
 
                       final progressText = tr(context, secondaryLabel);
                       final editionText = tr(context, controller.settings.preferImageMode ? controller.settings.mushafEdition.label : 'Arabic text');
@@ -160,8 +184,25 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                               painter.width > constraints.maxWidth &&
                               textScaler.scale(1) <= 1.3;
                           painter.dispose();
+                          // Three stacked lines of Nastaliq need tighter
+                          // leading to fit the fixed bar height.
+                          final stackedHeight = stackDetail
+                              ? AppTheme.scriptCompactLineHeight
+                              : null;
+                          final stackedDetailStyle = detailStyle?.copyWith(
+                            height: stackedHeight,
+                          );
 
-                          return Column(
+                          return Semantics(
+                            header: true, liveRegion: true, excludeSemantics: true,
+                            label: '${tr(context, title)}. $progressText. $editionText',
+                            child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: SizedBox(
+                              width: constraints.maxWidth,
+                              child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -175,7 +216,8 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                                     ?.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: theme.colorScheme.onSurface,
-                                  letterSpacing: -0.2,
+                                  letterSpacing: AppTheme.scriptLetterSpacing(-0.2),
+                                  height: stackedHeight,
                                 ),
                               ),
                               SizedBox(height: stackDetail ? 1 : 2),
@@ -184,13 +226,13 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                                   progressText,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: detailStyle,
+                                  style: stackedDetailStyle,
                                 ),
                                 Text(
                                   editionText,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: detailStyle,
+                                  style: stackedDetailStyle,
                                 ),
                               ] else
                                 Text(
@@ -200,7 +242,8 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                                   style: detailStyle,
                                 ),
                             ],
-                          );
+                          )),
+                          ));
                         },
                       );
                     },
@@ -210,7 +253,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                 if (onToggleFullscreen != null) ...[
                   ReaderFullscreenButton(
                     fullscreenReading: controller.settings.fullscreenReading,
-                    onPressed: onToggleFullscreen!,
+                    onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed_2', onToggleFullscreen!)!,
                     compact: compact,
                   ),
                 ],
@@ -221,23 +264,32 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                   tooltip: tr(context, controller.settings.pageNightMode
                       ? 'Use light Quran page'
                       : 'Use dark Quran page'),
-                  onPressed: () => controller.togglePageNightMode(
+                  onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.toggle_page_night_mode', () => controller.togglePageNightMode(
                     !controller.settings.pageNightMode,
-                  ),
+                  ))!,
                   compact: compact,
                 ),
                 _ActionPill(
                   icon: Icons.search_rounded,
                   tooltip: tr(context, 'Search'),
-                  onPressed: onOpenSearch,
+                  onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed_3', onOpenSearch)!,
                   compact: compact,
                 ),
                 PopupMenuButton<ReaderMoreAction>(
                   tooltip: tr(context, 'More'),
                   padding: EdgeInsets.zero,
                   position: PopupMenuPosition.under,
-                  onSelected: (value) {
+                  onOpened: onMoreMenuOpened,
+                  onCanceled: onMoreMenuClosed,
+                  onSelected: ReaderAnalyticsService.instance.change('reader_app_bar.on_selected', (value) {
+                    onMoreMenuClosed?.call();
                     switch (value) {
+                      case ReaderMoreAction.voiceControl:
+                        unawaited(ReaderVoiceCommands.toggleAssistant?.call());
+                        break;
+                      case ReaderMoreAction.pageHifz:
+                        onTogglePageHifz?.call();
+                        break;
                       case ReaderMoreAction.dashboard:
                         onOpenDashboard();
                         break;
@@ -272,8 +324,16 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                         onOpenManualPins?.call();
                         break;
                     }
-                  },
-                  itemBuilder: (context) => [
+                  }),
+                  itemBuilder: (context) => <PopupMenuItem<ReaderMoreAction>>[
+                    if (ReaderVoiceCommands.toggleAssistant != null) PopupMenuItem(
+                      value: ReaderMoreAction.voiceControl,
+                      child: _MenuRow(icon: ReaderVoiceAssistant.isListeningOf(context) ? Icons.mic : Icons.mic_none,
+                        label: tr(context, ReaderVoiceAssistant.isListeningOf(context) ? 'Stop microphone' : 'Voice control'))),
+                    if (onTogglePageHifz != null) PopupMenuItem(
+                      value: ReaderMoreAction.pageHifz,
+                      child: _MenuRow(icon: Icons.visibility_off_outlined,
+                        label: tr(context, pageHifzActive ? 'End page Hifz' : 'Hide page for Hifz'))),
                     PopupMenuItem(
                       value: ReaderMoreAction.dashboard,
                       child: _MenuRow(
@@ -349,7 +409,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                     if (onOpenManualPins != null) PopupMenuItem(
                       value: ReaderMoreAction.manualPins,
                       child: _MenuRow(icon: Icons.add_location_alt_outlined,
-                          label: tr(context, 'Manual notes and mistake pins')),
+                          label: tr(context, 'Reading position, notes & pins')),
                     ),
                     PopupMenuItem(
                       value: ReaderMoreAction.settings,
@@ -358,7 +418,9 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                         label: tr(context, 'Settings'),
                       ),
                     ),
-                  ],
+                  ].where((item) => !controller.experienceSettings.easyMode || {
+                    ReaderMoreAction.audio, ReaderMoreAction.settings, ReaderMoreAction.pageHifz,
+                  }.contains(item.value)).toList(),
                   child: _MorePill(compact: compact),
                 ),
               ],
@@ -412,13 +474,14 @@ class ReaderFullscreenButton extends StatelessWidget {
     };
     if (showLabel) {
       return FilledButton.tonalIcon(
-        onPressed: onPressed,
+        onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed_4', onPressed),
         style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
         icon: Icon(icon, size: compact ? 20 : 22),
         label: Text(label),
       );
     }
-    return _ActionPill(icon: icon, tooltip: label, onPressed: onPressed, compact: compact);
+    return Semantics(hint: tr(context, fullscreenReading ? 'Tap the page to reveal reading controls.' : 'Hide distractions for focused reading.'),
+      child: _ActionPill(icon: icon, tooltip: label, onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed_5', onPressed)!, compact: compact));
   }
 }
 
@@ -437,17 +500,17 @@ class _ActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    return Semantics(button: true, child: Tooltip(
       message: tooltip,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onPressed,
+          onTap: ReaderAnalyticsService.instance.action('reader_app_bar.on_tap', onPressed),
           borderRadius: BorderRadius.circular(AppRadii.md),
           child: _PillFace(icon: icon, compact: compact),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -610,11 +673,12 @@ class ReaderSheetHeader extends StatelessWidget {
                 ),
               ),
             ),
+            const ReaderVoiceControlButton(),
             if (showHandle) ...[
               const SizedBox(width: 8),
               IconButton(
                 tooltip: tr(context, 'Close'),
-                onPressed: () => Navigator.of(context).maybePop(),
+                onPressed: ReaderAnalyticsService.instance.action('reader_app_bar.on_pressed_6', () => Navigator.of(context).maybePop()),
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 style: IconButton.styleFrom(
                   backgroundColor: theme.colorScheme.surfaceContainerLow,
@@ -625,6 +689,7 @@ class ReaderSheetHeader extends StatelessWidget {
             ],
           ],
         ),
+        ReaderToolHint(title: title),
       ],
     );
   }
@@ -660,7 +725,10 @@ class ReaderSheetCard extends StatelessWidget {
           width: highlighted ? 1.4 : 1,
         ),
       ),
-      child: Padding(padding: padding, child: child),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }
@@ -739,5 +807,72 @@ class ReaderInfoPill extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class ReaderToolHint extends StatefulWidget {
+  const ReaderToolHint({super.key, required this.title});
+  final String title;
+  @override State<ReaderToolHint> createState() => _ReaderToolHintState();
+}
+class _ReaderToolHintState extends State<ReaderToolHint> {
+  static const _guides = <String, (String, String)>{
+    'Surah': ('surah', 'Search by name or number, then choose an entry to open it.'),
+    'Juz': ('juz', 'Search by name or number, then choose an entry to open it.'),
+    'Sipara': ('juz', 'Search by name or number, then choose an entry to open it.'),
+    'Listen': ('listen', 'Choose Surah or Sipara and a Qari, then press Play. Pause before using voice controls.'),
+    'Recitation': ('listen', 'Choose Surah or Sipara and a Qari, then press Play. Pause before using voice controls.'),
+    'Bookmarks': ('bookmarks', 'Choose a saved page to return to it. Use folders to organize bookmarks.'),
+    'Settings': ('settings', 'Use the tabs to find controls. Preferences are saved for the current profile.'),
+    'Reading settings': ('settings', 'Use the tabs to find controls. Preferences are saved for the current profile.'),
+    'Plans & Packs': ('packs', 'Download before travelling, then run the offline file check.'),
+    'Offline packs': ('packs', 'Download before travelling, then run the offline file check.'),
+    'Insights': ('study', 'Choose an Ayah to read its text and available translations.'),
+    'Study': ('study', 'Choose an Ayah to read its text and available translations.'),
+    'Reading tools': ('tools', 'Use the tabs to find controls. Preferences are saved for the current profile.'),
+    'Hifz': ('hifz', 'Choose a small passage and reveal it when you are ready to review.'),
+    'Namaz & Azan': ('prayer', 'Choose a location and check calculation settings before enabling reminders.'),
+  };
+  String? _id, _message;
+  bool _visible = false, _marked = false;
+  int _generation = 0;
+  late ReaderPreferences _preferences;
+  @override void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadGuide();
+  }
+  @override void didUpdateWidget(ReaderToolHint oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title != widget.title) _loadGuide();
+  }
+  void _loadGuide() {
+    final matches = _guides.entries.where((entry) => widget.title == tr(context, entry.key));
+    final guide = matches.isEmpty ? null : matches.first.value;
+    final id = guide?.$1;
+    if (_id == id) return;
+    _id = id; _message = guide?.$2; _visible = false; _marked = false;
+    final generation = ++_generation;
+    if (id == null) return;
+    _preferences = ReaderPreferences(profileId: ReaderProfileStore.instance.activeId);
+    unawaited(_preferences.featureHintSeen(id).then((seen) {
+      if (mounted && generation == _generation) setState(() => _visible = !seen);
+    }));
+  }
+  @override Widget build(BuildContext context) {
+    if (!_visible || _message == null) return const SizedBox.shrink();
+    if (!_marked && TickerMode.of(context) && (ModalRoute.of(context)?.isCurrent ?? true)) {
+      _marked = true;
+      final id = _id!, preferences = _preferences;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(preferences.markFeatureHintSeen(id).catchError((Object _) {}));
+      });
+    }
+    return Padding(padding: const EdgeInsets.only(top: 8), child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12),
+      child: Padding(padding: const EdgeInsetsDirectional.only(start: 12), child: Row(children: [
+        const Icon(Icons.info_outline, size: 20), const SizedBox(width: 8),
+        Expanded(child: Text(tr(context, _message!), style: Theme.of(context).textTheme.bodySmall)),
+        IconButton(tooltip: tr(context, 'Got it'), onPressed: () => setState(() => _visible = false), icon: const Icon(Icons.close_rounded)),
+      ]))));
   }
 }

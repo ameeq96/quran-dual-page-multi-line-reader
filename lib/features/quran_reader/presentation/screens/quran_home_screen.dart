@@ -1,7 +1,25 @@
+import '../../../../core/services/reader_search_matcher.dart';
+import '../../../../core/services/reader_spoken_guide.dart';
+import '../../data/services/reader_listening_store.dart';
+import 'reader_listening_tools_screen.dart';
+import 'dart:async';
+import '../../../../core/services/reader_voice_commands.dart';
+import '../../../../core/prayer/prayer_reminder_service.dart';
+import '../../../../core/storage/reader_profile_store.dart';
+import '../../../../core/worship/worship_store.dart';
+import 'worship_learning_screen.dart';
+import 'reader_companion_screen.dart';
+import 'reader_mushaf_tools_screen.dart';
+import 'reader_practice_screen.dart';
+import 'reader_together_screen.dart';
+import 'reader_scan_match_screen.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_searchable_dropdown.dart';
+import '../widgets/reader_voice_assistant.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
-import '../../../../app/prayer_translations.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../core/services/reader_web_surah_navigation.dart';
@@ -26,19 +44,297 @@ import 'quran_reader_screen.dart';
 import 'quran_search_screen.dart';
 import 'quran_settings_screen.dart';
 import 'quran_study_screen.dart';
+import 'reader_utilities_screen.dart';
 import 'prayer_settings_screen.dart';
 import 'worship_hub_screen.dart';
-import '../widgets/app_motion.dart';
-import '../widgets/home/home_hero_card.dart';
+import '../widgets/home/home_daily_cards.dart';
 import '../widgets/home/home_sections.dart';
 
-class QuranHomeScreen extends StatelessWidget {
+class QuranHomeScreen extends StatefulWidget {
   const QuranHomeScreen({
     super.key,
     required this.controller,
+    this.clock,
   });
 
   final QuranReaderController controller;
+
+  /// Supplies "now" to the daily cards. Null (the real clock) outside tests.
+  final HomeClock? clock;
+
+  @override
+  State<QuranHomeScreen> createState() => _QuranHomeScreenState();
+}
+
+class _QuranHomeScreenState extends State<QuranHomeScreen> {
+  QuranReaderController get controller => widget.controller;
+  HomeClock? get clock => widget.clock;
+  int _tab = 0;
+  final _visited = <int>{0};
+  late final _listening = ReaderListeningStore(profileId: ReaderProfileStore.instance.activeId);
+  Future<void> _loadListening() async {
+    try { await _listening.load(); if (mounted) setState(() {}); } catch (_) { /* Settings can be retried in listening tools. */ }
+  }
+  Future<void> _openListeningTools({int tab = 0}) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReaderListeningToolsScreen(controller: controller, initialTab: tab)));
+    if (mounted) await _loadListening();
+  }
+  Future<void> _listenCurrent() async {
+    await ReaderSpokenGuide.stopActive();
+    if (!mounted || !controller.isAudioEnabled) return;
+    final route = _openAudioPage(context);
+    try { await controller.playCurrentSurah(); } catch (_) { /* Playback errors remain visible in audio controls. */ }
+    await route;
+  }
+  Future<void> _resumeListening() async {
+    if (!controller.isAudioEnabled) return;
+    await ReaderSpokenGuide.stopActive();
+    if (!mounted) return;
+    final route = _openAudioPage(context);
+    try {
+      if (!controller.audioState.isPlaying) await controller.playSelectedSurah();
+    } catch (_) { /* The audio screen reports playback errors. */ }
+    await route;
+  }
+  late final ReaderVoiceHandler _voiceNavigation = _handleVoiceIntent;
+  bool _canListen() => !PrayerReminderService.instance.playing;
+  @override
+  void initState() {
+    super.initState();
+    controller.audioListenable.addListener(_stopVoiceDuringAudio);
+    unawaited(_loadListening());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ReaderVoiceCommands.canListen = _canListen;
+        ReaderVoiceCommands.navigation.value = _voiceNavigation;
+      }
+    });
+  }
+  void _stopVoiceDuringAudio() {
+    final audio = controller.audioState;
+    if (audio.isPlaying || audio.isLoading || audio.isBuffering || PrayerReminderService.instance.playing) {
+      unawaited(ReaderSpokenGuide.stopActive());
+    }
+  }
+  @override
+  void dispose() {
+    controller.audioListenable.removeListener(_stopVoiceDuringAudio);
+    _listening.dispose();
+    if (identical(ReaderVoiceCommands.navigation.value, _voiceNavigation)) {
+      ReaderVoiceCommands.canListen = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (identical(ReaderVoiceCommands.navigation.value, _voiceNavigation)) ReaderVoiceCommands.navigation.value = null;
+      });
+      unawaited(ReaderVoiceCommands.stopActive());
+    }
+    super.dispose();
+  }
+  bool _launchVoiceRoute(Future<dynamic> route) {
+    unawaited(route.then<void>((_) {}, onError: (Object _, StackTrace __) {}));
+    return true;
+  }
+  Future<bool> _openVoicePage(int page) async {
+    if (await ReaderVoiceCommands.dispatchReader(ReaderVoiceIntent(ReaderVoiceCommand.page, number: page))) return true;
+    if (!mounted) return false;
+    await controller.jumpToPage(page);
+    if (!mounted) return false;
+    return _launchVoiceRoute(_openReader(context));
+  }
+  Future<bool> _handleVoiceIntent(ReaderVoiceIntent intent) async {
+    if (!mounted || controller.isLoading || PrayerReminderService.instance.playing) return false;
+    if (await ReaderVoiceCommands.dispatchReader(intent)) return true;
+    if (!mounted) return false;
+    switch (intent.command) {
+      case ReaderVoiceCommand.next:
+      case ReaderVoiceCommand.previous:
+      case ReaderVoiceCommand.bookmark:
+        return false;
+      case ReaderVoiceCommand.stop:
+        await ReaderVoiceCommands.stopActive(); return true;
+      case ReaderVoiceCommand.back:
+        if (Navigator.of(context).canPop()) return Navigator.of(context).maybePop();
+        if (_tab != 0) { _selectTab(0); return true; }
+        return false;
+      case ReaderVoiceCommand.home:
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        _selectTab(0); return true;
+      case ReaderVoiceCommand.dark:
+      case ReaderVoiceCommand.light:
+        await controller.toggleNightMode(intent.command == ReaderVoiceCommand.dark); return true;
+      case ReaderVoiceCommand.page:
+        final page = intent.number;
+        if (page == null || page < 1 || page > controller.totalPages) return false;
+        return _openVoicePage(page);
+      case ReaderVoiceCommand.surah:
+        final query = intent.target ?? '';
+        String nameKey(String name) => ReaderVoiceCommands.normalize(name).replaceAll(' ', '');
+        final key = nameKey(query);
+        const aliases = {'yaseen': 36, 'yasin': 36, 'یسین': 36, 'یاسین': 36, 'یس': 36,
+          'rahman': 55, 'الرحمن': 55, 'fatiha': 1, 'فاتحه': 1, 'ikhlas': 112, 'اخلاص': 112};
+        for (final surah in controller.surahEntries) {
+          if (intent.number == surah.id || aliases[key] == surah.id ||
+              [surah.nameSimple, surah.nameComplex, surah.nameArabic].any((name) => nameKey(name) == key)) {
+            return _openVoicePage(controller.navigationPageForSurahEntry(surah));
+          }
+        }
+        final matches = ReaderSearchMatcher.rank(controller.surahEntries,query,(s) => [s.nameSimple,s.nameComplex,s.nameArabic]);
+        if (matches.isEmpty || query.trim().isEmpty) return false;
+        if (matches.length > 1) {
+          final first = ReaderSearchMatcher.score(query,[matches[0].nameSimple,matches[0].nameArabic]);
+          final second = ReaderSearchMatcher.score(query,[matches[1].nameSimple,matches[1].nameArabic]);
+          if (first <= second) return false;
+        }
+        return _openVoicePage(controller.navigationPageForSurahEntry(matches.first));
+      case ReaderVoiceCommand.juz:
+        for (final juz in controller.juzEntries) {
+          if (juz.number == intent.number) return _openVoicePage(controller.navigationPageForJuzEntry(juz));
+        }
+        return false;
+      case ReaderVoiceCommand.openFeature:
+        break;
+    }
+    final target = intent.target;
+    if (!mounted) return false;
+    if (target == 'currentLocation') return _launchVoiceRoute(Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => PrayerSettingsScreen(baseUrl: controller.adminSyncBaseUrl, requestLocation: true))));
+    if (target == 'audio') { Navigator.of(context).popUntil((route)=>route.isFirst); _selectTab(1); return true; }
+    if (const ['playAudio', 'pauseAudio', 'stopAudio', 'seekBack', 'seekForward', 'selectReciter', 'listenJuz', 'replayAudio', 'nextReciter', 'playSurah'].contains(target)) {
+      if (!controller.isAudioEnabled) return false;
+      await ReaderSpokenGuide.stopActive();
+      if (!mounted) return false;
+      switch (target) {
+        case 'seekBack':
+        case 'seekForward':
+          final audio = controller.audioState;
+          if (audio.durationMillis <= 0) return false;
+          final targetPosition = (audio.positionMillis + (target == 'seekBack' ? -10000 : 10000)).clamp(0,audio.durationMillis);
+          await controller.seekAudio(targetPosition / audio.durationMillis); return true;
+        case 'listenJuz':
+          if (intent.number == null || intent.number! < 1 || intent.number! > 30) return false;
+          await controller.playSelectedJuz(intent.number!); return true;
+        case 'selectReciter':
+          final matches = ReaderSearchMatcher.rank(controller.reciters,intent.query ?? '',
+            (reciter) => [reciter.name]);
+          if (matches.isEmpty || (intent.query ?? '').trim().isEmpty) return false;
+          final ranked = matches.map((r) => (r,ReaderSearchMatcher.score(intent.query!,[r.name]))).toList();
+          if (ranked.length > 1 && ranked[0].$2 == ranked[1].$2) return false;
+          await controller.selectReciter(matches.first); return true;
+        case 'pauseAudio': await controller.pauseAudio(); return true;
+        case 'stopAudio': await controller.stopAudio(); return true;
+        case 'playAudio': await controller.playSelectedSurah(); return true;
+        case 'replayAudio':
+          final audio = controller.audioState;
+          if (audio.currentChapterId == null || audio.selectedReciter == null) return false;
+          await controller.playAudioBookmark(chapterId: audio.currentChapterId!, reciterId: audio.selectedReciter!.id, positionMillis: 0); return true;
+        case 'nextReciter':
+          if (controller.reciters.isEmpty) return false;
+          final index = controller.reciters.indexWhere((r) => r.id == controller.audioState.selectedReciter?.id);
+          await controller.selectReciter(controller.reciters[(index + 1) % controller.reciters.length]);
+          await controller.playSelectedSurah(); return true;
+        case 'playSurah':
+          String key(String text) => ReaderVoiceCommands.normalize(text).replaceAll(' ', '');
+          final query = key(intent.query ?? '');
+          const aliases = {'yasin': 36, 'yaseen': 36, 'یاسین': 36, 'یس': 36, 'یسین': 36, 'fatiha': 1, 'فاتحه': 1, 'rahman': 55, 'ikhlas': 112, 'اخلاص': 112};
+          final exact = controller.chapters.where((chapter) => aliases[query] == chapter.id || query == '${chapter.id}' ||
+              [chapter.nameSimple, chapter.nameArabic].any((name) => key(name) == query)).toList();
+          int? selectedId;
+          if (exact.length == 1) {
+            selectedId = exact.single.id;
+          } else {
+            final matches = ReaderSearchMatcher.rank(controller.chapters, intent.query ?? '',
+              (chapter) => ['${chapter.id}', chapter.nameSimple, chapter.nameArabic, chapter.translatedName]);
+            if (matches.isEmpty || !mounted) return false;
+            selectedId = await ReaderSearchableDropdown.showOptions<int>(context,
+              title: tr(context, 'Which Surah did you mean?'), items: [for (final chapter in matches.take(3))
+                DropdownMenuItem(value: chapter.id, child: Text('${chapter.id}. ${ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic)}'))]);
+          }
+          if (selectedId == null || !mounted) return false;
+          final selected = controller.chapters.where((chapter) => chapter.id == selectedId);
+          if (selected.length != 1) return false;
+          await controller.selectAudioChapter(selected.single);
+          if (!mounted) return false;
+          await controller.playSelectedSurah();
+          return true;
+      }
+    }
+
+    if (target == 'edition') {
+      final spoken = ReaderVoiceCommands.normalize(intent.query ?? '');
+      final query = spoken.contains('kanzul') || spoken.contains('کنز') || spoken.contains('کنز') ? 'kanzul' : RegExp(r'\d+').firstMatch(spoken)?.group(0) ?? spoken;
+      final matches = controller.availableImageEditions.where((e) =>
+        query == 'kanzul' ? e == MushafEdition.kanzulIman : e.label.startsWith('$query ')).toList();
+      if (matches.length != 1) return false;
+      await controller.selectMushafEdition(matches.single); return true;
+    }
+    final featureActions = <String, Future<dynamic> Function()>{
+      'listeningTools': () => _openListeningTools(),
+      'audioBookmarks': () => _openListeningTools(tab: 1),
+      'reader': () => _openReader(context),
+      'surahs': () => _openSearchPage(context, title: tr(context, 'Surah'), initialTab: 0),
+      'juzs': () => _openSearchPage(context, title: tr(context, 'Juz'), initialTab: 1),
+      'bookmarks': () => _openBookmarksPage(context),
+      'settings': () => _openSettingsPage(context),
+      if (controller.isAudioEnabled) 'audio': () => _openAudioPage(context),
+      'prayers': () => _openPrayerSettings(context),
+      'worship': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => WorshipHubScreen(controller: controller))),
+      for (final tab in const {'azkar': 0, 'children': 1, 'namazGuide': 2}.entries)
+        tab.key: () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => WorshipLearningScreen(
+          store: WorshipStore(profileId: ReaderProfileStore.instance.activeId), initialTab: tab.value,
+          onPlaySurah: controller.isAudioEnabled ? (id) async {
+            for (final chapter in controller.chapters) {
+              if (chapter.id == id) { await controller.selectAudioChapter(chapter); await controller.playSelectedSurah(); return; }
+            }
+          } : null,
+          onStopAudio: controller.pauseAudio,
+          onReadSurah: (id) async {
+            for (final surah in controller.surahEntries) {
+              if (surah.id == id) { await _openVoicePage(controller.navigationPageForSurahEntry(surah)); return; }
+            }
+          },
+        ))),
+      'learning': () => _openLearning(context),
+      'study': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => const QuranStudyScreen())),
+      'tajweed': () => _openUtilities(context, initialTab: 1),
+      if (controller.isInsightsEnabled) 'insights': () => _openInsightsPage(context),
+      if (controller.isAiStudioEnabled) 'ai': () => _openAiStudioPage(context),
+      if (controller.isPlansPacksEnabled) ...{
+        'downloads': () => _openAssetPacksPage(context),
+        'plans': () => _openGrowthHubPage(context, initialTab: 1),
+        'hifz': () => _openGrowthHubPage(context, initialTab: 2),
+        'reminders': () => _openGrowthHubPage(context, initialTab: 3),
+        'profiles': () => _openGrowthHubPage(context, initialTab: 4),
+        'backup': () => _openGrowthHubPage(context, initialTab: 4),
+      },
+      'history': () => _openUtilities(context),
+      'audioDownloads': () => _openUtilities(context, initialTab: 2),
+      'summary': () => _openDashboardPage(context),
+      if (controller.isPageStripEnabled) 'thumbnails': () => _openPageStripPage(context),
+      if (controller.isCompareEnabled) 'compare': () => _openComparePage(context),
+      if (controller.isKanzulStudyEnabled) 'kanzul': () => _openKanzulStudyPage(context),
+      for (final tab in const {'travel': 0, 'progress': 1, 'collections': 2, 'family': 3}.entries)
+        tab.key: () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => ReaderCompanionScreen(controller: controller, initialTab: tab.value))),
+      'mushafTools': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => ReaderMushafToolsScreen(controller: controller))),
+      'practice': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => ReaderPracticeScreen(controller: controller))),
+      'together': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => ReaderTogetherScreen(controller: controller))),
+      'scanMatch': () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => ReaderScanMatchScreen(controller: controller))),
+    };
+    if (!mounted) return false;
+    if (target == 'more') {
+      Navigator.of(context).popUntil((route) => route.isFirst); _selectTab(3); return true;
+    }
+    final action = featureActions[target];
+    return action != null && _launchVoiceRoute(action());
+  }
+  void _selectTab(int index) {
+    setState(() { _tab = index; _visited.add(index); });
+    if (index == 0) unawaited(_loadListening());
+  }
+
+  Future<void> _openReaderAtPage(BuildContext context, int page) async {
+    await controller.jumpToPage(page);
+    if (context.mounted) {
+      await _openReader(context);
+    }
+  }
 
   Future<void> _openReader(
     BuildContext context, {
@@ -100,12 +396,13 @@ class QuranHomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _openSettingsPage(BuildContext context) {
-    return Navigator.of(context).push(
+  Future<void> _openSettingsPage(BuildContext context) async {
+    await Navigator.of(context).push(
       buildReaderPageRoute<void>(
         builder: (context) => QuranSettingsScreen(controller: controller),
       ),
     );
+    if (mounted) await _loadListening();
   }
 
   Future<void> _openDashboardPage(BuildContext context) async {
@@ -253,11 +550,12 @@ class QuranHomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _openGrowthHubPage(BuildContext context) async {
+  Future<void> _openGrowthHubPage(BuildContext context, {int initialTab = 0}) async {
     final page = await Navigator.of(context).push<int>(
       buildReaderPageRoute<int>(
         builder: (context) => QuranGrowthHubScreen(
           controller: controller,
+          initialTab: initialTab,
         ),
       ),
     );
@@ -278,715 +576,280 @@ class QuranHomeScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _downloadFirstAvailablePack(BuildContext context) async {
-    final candidates = controller.offlineEditionPacks
-        .map((pack) => pack.edition)
-        .where(
-          (edition) =>
-              controller.hasDownloadablePackForEdition(edition) &&
-              !controller.isOfflinePackDownloaded(edition) &&
-              !controller.isOfflinePackDownloading(edition) &&
-              !controller.isBundledPackForEdition(edition),
-        )
-        .toList(growable: false);
-    if (candidates.isEmpty) {
-      await _openAssetPacksPage(context);
-      return;
+  Widget _row(BuildContext context, IconData icon, String title, String subtitle, VoidCallback action) {
+    return Card(margin: const EdgeInsets.only(bottom: 12), child: ListTile(
+      minVerticalPadding: controller.experienceSettings.easyMode ? 24 : 16,
+      leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+      title: Text(tr(context, title)),
+      subtitle: subtitle.isEmpty || _tab == 3 ? null : Text(tr(context, subtitle)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: ReaderAnalyticsService.instance.action('quran_home_screen.on_tap', action),
+    ));
+  }
+
+  Widget _page(BuildContext context, String title, List<Widget> children) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900), child: ListView(
+      key: PageStorageKey('main-$_tab-$title'),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      children: [Text(tr(context, title), style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 20), ...children],
+    )),
+  );
+
+  Future<void> _openMenu(BuildContext context, String title, List<Widget> children) =>
+      Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(tr(context, title))),
+        body: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840), child: ListView(
+            padding: const EdgeInsets.all(20), children: children))),
+      )));
+
+  Future<void> _openLearning(BuildContext context) => _openMenu(context, 'Study & learning', [
+    _row(context, Icons.auto_stories_outlined, 'Word study & collections', 'Explore Quran words and topics.',
+      () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => const QuranStudyScreen()))),
+    _row(context, Icons.school_outlined, 'Tajweed guide', 'Learn the basics at your own pace.', () => _openUtilities(context, initialTab: 1)),
+    if (controller.isInsightsEnabled)
+      _row(context, Icons.translate, 'Translation & notes', 'Read the meaning and keep your notes.', () => _openInsightsPage(context)),
+    if (controller.isAiStudioEnabled)
+      _row(context, Icons.auto_awesome_outlined, 'Study assistant', 'Ask a question about your reading.', () => _openAiStudioPage(context)),
+    if (controller.isPageStripEnabled)
+      _row(context, Icons.grid_view_outlined, 'Page Thumbnails', 'Find your place visually', () => _openPageStripPage(context)),
+    if (controller.isCompareEnabled)
+      _row(context, Icons.compare_outlined, 'Compare Editions', 'Study Mushaf pages side by side', () => _openComparePage(context)),
+    if (controller.isKanzulStudyEnabled)
+      _row(context, Icons.menu_book_outlined, 'Kanzul Iman Study', 'Read with a deeper understanding', () => _openKanzulStudyPage(context)),
+  ]);
+
+  Future<void> _openUtilities(BuildContext context, {int initialTab = 0}) => Navigator.of(context).push<void>(
+    buildReaderPageRoute<void>(builder: (_) => ReaderUtilitiesScreen(controller: controller, initialTab: initialTab,
+      onOpenPage: (page) => _openReaderAtPage(context, page))));
+
+  Widget _quran(BuildContext context) {
+    final chapter = controller.currentChapterSummary;
+    final chapterName = chapter == null ? tr(context, 'The Holy Quran') :
+      ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic);
+    if (_listening.audioFirst ?? MediaQuery.accessibleNavigationOf(context)) {
+      return _page(context, 'The Holy Quran', [
+        Text(tr(context, 'Listening home'), style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 20),
+        for (final action in <(String, IconData, VoidCallback?)>[
+          if (controller.isAudioEnabled) ('Listen', Icons.headphones_rounded, _listenCurrent),
+          if (controller.isAudioEnabled) ('Choose Surah', Icons.menu_book_outlined, () => _selectTab(1)),
+          if (controller.isAudioEnabled) ('Resume listening', Icons.play_arrow_rounded, controller.hasActiveAudioSelection ? _resumeListening : null),
+          ('Continue reading', Icons.auto_stories_outlined, () => _openReader(context)),
+          ('Listening & accessibility', Icons.accessibility_new_rounded, _openListeningTools),
+        ]) Padding(padding: const EdgeInsets.only(bottom: 16), child: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
+          onPressed: action.$3, icon: Icon(action.$2), label: Text(tr(context, action.$1)))),
+      ]);
     }
-    final edition = candidates.first;
-    final activeDownload = controller.activeOfflineDownloadEdition;
-    if (activeDownload != null && activeDownload != edition) {
-      final shouldDownload = await showDialog<bool>(
-            context: context,
-            builder: (context) {
-              return AlertDialog(
-                title: Text(tr(context, 'Download another edition?')),
-                content: Text(
-                  tr(context, '${activeDownload.label} is already downloading. '
-                  'Do you want to start downloading ${edition.label} too?'),
+    return _page(context, 'The Holy Quran', [
+      Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(container: true, button: true, label: tr(context, 'Continue reading'), child: InkWell(
+            onTap: ReaderAnalyticsService.instance.action('quran_home_screen.open_reader', () => _openReader(context)),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            child: Row(children: [const HomeLogoBadge(), const SizedBox(width: 16), Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(chapterName, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text('${tr(context, controller.settings.mushafEdition.label)} · ${tr(context, 'Page ${controller.currentPageNumber}')}')],
+          ))]))),
+          if (controller.availableImageEditions.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(tr(context, 'Quran edition'), style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final edition in controller.availableImageEditions)
+                ChoiceChip(
+                  label: Text(tr(context, edition.label)),
+                  selected: controller.settings.mushafEdition == edition,
+                  onSelected: ReaderAnalyticsService.instance.change('quran_home_screen.select_mushaf_edition', (selected) {
+                    if (selected) controller.selectMushafEdition(edition);
+                  }),
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text(tr(context, 'Cancel')),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: Text(tr(context, 'Download')),
-                  ),
-                ],
-              );
-            },
-          ) ??
-          false;
-      if (!shouldDownload || !context.mounted) {
-        return;
-      }
-    }
-
-    try {
-      await controller.downloadOfflineEditionPack(edition);
-      if (!context.mounted) {
-        return;
-      }
-      if (!controller.isOfflinePackDownloaded(edition) ||
-          controller.isOfflinePackPaused(edition) ||
-          controller.isOfflinePackDownloading(edition)) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr(context, '${edition.label} is ready offline.'))),
-      );
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr(context, _downloadErrorMessage(error)))),
-      );
-    }
+            ]),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.icon(key: const ValueKey('continue-reading'),
+            onPressed: ReaderAnalyticsService.instance.action('quran_home_screen.open_reader_2', () => _openReader(context)), icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(tr(context, 'Continue reading'))),
+        ],
+      ))),
+      const SizedBox(height: 16),
+      LayoutBuilder(builder: (context, constraints) {
+        final actions = <(IconData, String, VoidCallback)>[
+          (Icons.menu_book_outlined, 'Surah', () => _openSearchPage(context, title: tr(context, 'Surah Index'), initialTab: 0)),
+          (Icons.layers_outlined, 'Juz', () => _openSearchPage(context, title: tr(context, 'Juz Index'), initialTab: 1)),
+          (Icons.bookmark_border, 'Saved', () => _openBookmarksPage(context)),
+          (Icons.pin_outlined, 'Go to page', () => _openPageJumpDialog(context)),
+        ];
+        final width = (constraints.maxWidth - 12) / 2;
+        return Wrap(spacing: 12, runSpacing: 12, children: [for (final action in actions)
+          SizedBox(width: width, child: Card(child: InkWell(
+            borderRadius: BorderRadius.circular(20), onTap: ReaderAnalyticsService.instance.action('quran_home_screen.on_tap_2', action.$3),
+            child: ConstrainedBox(constraints: BoxConstraints(minHeight: controller.experienceSettings.easyMode ? 140 : 112),
+              child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisAlignment: MainAxisAlignment.center,
+                children: [Icon(action.$1, size: 28, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(height: 12), Text(tr(context, action.$2), textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall)])),
+            ),
+          ))),
+        ]);
+      }),
+      const SizedBox(height: 12),
+      if (ReaderAnalyticsService.instance.supported)
+        AnimatedBuilder(animation: ReaderAnalyticsService.instance, builder: (context, _) {
+          final analytics = ReaderAnalyticsService.instance;
+          if (analytics.hasChoice) return const SizedBox.shrink();
+          return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr(context, 'Optional app analytics'), style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Text(tr(context, 'Share screen, button and feature usage with Google Firebase to improve the app. No private content or personalized ads. You can turn this off anytime.')),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                TextButton(onPressed: analytics.busy ? null : () => analytics.setEnabled(false),
+                  child: Text(tr(context, 'Not now'))),
+                FilledButton(onPressed: analytics.busy ? null : () => analytics.setEnabled(true),
+                  child: Text(tr(context, 'Allow analytics'))),
+              ]),
+            ])));
+        }),
+      if (!controller.experienceSettings.easyMode) ExpansionTile(key: const PageStorageKey('home-daily-ayah'), title: Text(tr(context, 'Ayah of the day')),
+        children: [HomeAyahOfDayCard(controller: controller, clock: clock,
+          onReadInMushaf: (page) => _openReaderAtPage(context, page))]),
+    ]);
   }
 
-  String _downloadErrorMessage(Object error) {
-    final message = error.toString().toLowerCase();
-    if (message.contains('paused')) return 'Download paused. Saved data is kept for resume.';
-    if (message.contains('wi-fi-only')) return 'Wi-Fi-only downloads are enabled. Connect to Wi-Fi to continue.';
-    if (message.contains('cancelled') ||
-        message.contains('canceled') ||
-        message.contains('request cancelled') ||
-        message.contains('request canceled') ||
-        message.contains('manually cancelled') ||
-        message.contains('manually canceled') ||
-        message.contains('dioexceptiontype.cancel')) {
-      return 'Download cancelled.';
-    }
-    if (message.contains('connection error') ||
-        message.contains('socketexception') ||
-        message.contains('failed host lookup') ||
-        message.contains('could not resolve host') ||
-        message.contains('network is unreachable') ||
-        message.contains('connection refused') ||
-        message.contains('connection timed out')) {
-      return 'Please connect to Wi-Fi and try again.';
-    }
-    return 'Download failed. Please try again.';
-  }
+  Widget _prayer(BuildContext context) => _page(context, 'Prayer', [
+    HomeNextPrayerCard(clock: clock,
+      onOpenSettings: () => _openPrayerSettings(context)),
+    const SizedBox(height: 16),
+    _row(context, Icons.notifications_active_outlined, 'Namaz & Azan', 'Prayer times and Azan reminders', () => _openPrayerSettings(context)),
+    _row(context, Icons.mosque_outlined, 'Prayer diary & worship', 'Prayer diary, Ramadan, Masjid and daily learning.',
+      () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(builder: (_) => WorshipHubScreen(controller: controller)))),
+  ]);
+
+  Widget _more(BuildContext context) => _page(context, 'More', [
+    if (controller.experienceSettings.easyMode) ...[
+      _row(context, Icons.notifications_outlined, 'Reading reminder', '', () => _openGrowthHubPage(context, initialTab: 3)),
+      _row(context, Icons.people_outline, 'Family profiles', '', () => _openGrowthHubPage(context, initialTab: 4)),
+      _row(context, Icons.event_repeat_outlined, 'Surah revision schedule', '', () => _openGrowthHubPage(context, initialTab: 2)),
+      _row(context, Icons.timer_outlined, 'Reading time', '', () => _openGrowthHubPage(context)),
+      _row(context, Icons.settings_outlined, 'Settings', '', () => _openSettingsPage(context)),
+    ] else ...[
+    if (controller.isPlansPacksEnabled)
+      _row(context, Icons.flag_outlined, 'My reading', 'Goals, progress, memorisation and backup.', () => _openGrowthHubPage(context)),
+    _row(context, Icons.school_outlined, 'Study & learning', 'Tajweed, translations and Quran study.', () => _openLearning(context)),
+    _row(context, Icons.history, 'Reading history', 'Return to a page you read before.', () => _openUtilities(context)),
+    if (controller.isPlansPacksEnabled)
+      _row(context, Icons.download_outlined, 'Downloads', 'Quran editions and offline audio.', () => _openMenu(context, 'Downloads', [
+        _row(context, Icons.menu_book_outlined, 'Quran editions', 'Download Quran pages for offline reading.', () => _openAssetPacksPage(context)),
+        _row(context, Icons.headphones_outlined, 'Audio downloads', 'Manage downloaded recitations.', () => _openUtilities(context, initialTab: 2)),
+      ])),
+    _row(context, Icons.dashboard_outlined, 'Reading summary', 'Your reading at a glance', () => _openDashboardPage(context)),
+    _row(context, Icons.accessibility_new_rounded, 'Listening & accessibility', 'Spoken guide, audio bookmarks and checks.', _openListeningTools),
+    _row(context, Icons.settings_outlined, 'Settings', 'Language, reading preferences and accessibility.', () => _openSettingsPage(context)),
+    if (controller.adminAnnouncements.where((item) => item.active).toList(growable: false).isNotEmpty) _AnnouncementsCard(announcements: controller.adminAnnouncements.where((item) => item.active).toList(growable: false)),
+    HomeRatingPrompt(controller: controller, clock: clock),
+    ],
+  ]);
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[
-        controller.pageListenable,
-        controller.settingsListenable,
-        controller.contentListenable,
-        controller.experienceListenable,
-        controller.loadingListenable,
-      ]),
-      builder: (context, _) {
-        final settings = controller.settings;
-        final experience = controller.experienceSettings;
-        final chapterLabel =
-            controller.currentChapterSummary?.nameSimple ?? 'The Holy Quran';
-        final pageLabel = tr(context, 'Page ${controller.currentPageNumber}');
-        final editionLabel = tr(context, settings.mushafEdition.label);
-        final themeData = settings.nightMode
-            ? AppTheme.dark(
-                highContrast: experience.highContrastMode,
-                largerText: experience.largerTextMode,
-              )
-            : AppTheme.light(
-                highContrast: experience.highContrastMode,
-                largerText: experience.largerTextMode,
-              );
-        return Theme(
-          data: themeData,
-          child: Builder(
-            builder: (context) {
-              if (controller.isLoading) {
-                return BootstrapSplash(nightMode: settings.nightMode);
-              }
-              final theme = Theme.of(context);
-              final desktop = MediaQuery.sizeOf(context).width >= 1100;
-              void selectDestination(int index) {
-                switch (index) {
-                  case 1:
-                    _openReader(context);
-                    break;
-                  case 2:
-                    _openBookmarksPage(context);
-                    break;
-                  case 3:
-                    _openSettingsPage(context);
-                    break;
-                }
-              }
-
-              final actions = <HomeMenuTile>[
-                HomeMenuTile(
-                  icon: Icons.dashboard_outlined,
-                  title: tr(context, 'Dashboard'),
-                  subtitle: tr(context, 'Your reading at a glance'),
-                  onTap: () => _openDashboardPage(context),
-                ),
-                HomeMenuTile(
-                  icon: Icons.bookmark_border_rounded,
-                  title: tr(context, 'Bookmarks'),
-                  subtitle: tr(context, 'Return to a meaningful place'),
-                  onTap: () => _openBookmarksPage(context),
-                ),
-                HomeMenuTile(
-                  icon: Icons.pin_outlined,
-                  title: tr(context, 'Go to page'),
-                  subtitle: tr(context, 'Pick up exactly where you want'),
-                  onTap: () => _openPageJumpDialog(context),
-                ),
-                if (controller.isAudioEnabled)
-                  HomeMenuTile(
-                    icon: Icons.headphones_outlined,
-                    title: tr(context, 'Recitation'),
-                    subtitle: tr(context, 'Listen with your favourite qari'),
-                    onTap: () => _openAudioPage(context),
-                  ),
-                HomeMenuTile(
-                  icon: Icons.mosque_outlined,
-                  title: prayerText(context, 'Namaz & Azan'),
-                  subtitle: prayerText(context, 'Prayer times and Azan reminders'),
-                  onTap: () => _openPrayerSettings(context),
-                ),
-                HomeMenuTile(
-                  icon: Icons.explore_outlined,
-                  title: switch (ReaderLocalization.instance.language) {
-                    ReaderLanguage.urdu => 'عبادت کے ساتھی',
-                    ReaderLanguage.arabic => 'رفقاء العبادة',
-                    _ => 'Worship companions',
-                  },
-                  subtitle: switch (ReaderLocalization.instance.language) {
-                    ReaderLanguage.urdu => 'قضا، رمضان اور سیکھنے کے اسباق',
-                    ReaderLanguage.arabic => 'القضاء ورمضان والدروس',
-                    _ => 'Qaza, Ramadan and learning',
-                  },
-                  onTap: () => Navigator.of(context).push<void>(buildReaderPageRoute<void>(
-                    builder: (_) => WorshipHubScreen(controller: controller),
-                  )),
-                ),
-                if (controller.isPlansPacksEnabled) ...[
-                  HomeMenuTile(
-                    icon: Icons.event_note_outlined,
-                    title: tr(context, 'Plans & Hifz'),
-                    subtitle: tr(context, 'Build a steady reading habit'),
-                    onTap: () => _openGrowthHubPage(context),
-                  ),
-                  HomeMenuTile(
-                    icon: Icons.download_outlined,
-                    title: tr(context, 'Asset Packs'),
-                    subtitle: tr(context, 'Keep your Mushaf within reach'),
-                    onTap: () => _openAssetPacksPage(context),
-                  ),
-                ],
-                if (controller.isInsightsEnabled)
-                  HomeMenuTile(
-                    icon: Icons.auto_stories_outlined,
-                    title: tr(context, 'Insights'),
-                    subtitle: tr(context, 'Translation, notes and reflection'),
-                    onTap: () => _openInsightsPage(context),
-                  ),
-                if (controller.isAiStudioEnabled)
-                  HomeMenuTile(
-                    icon: Icons.auto_awesome_outlined,
-                    title: tr(context, 'AI Studio'),
-                    subtitle: tr(context, 'Explore your study questions'),
-                    onTap: () => _openAiStudioPage(context),
-                  ),
-                if (controller.isPageStripEnabled)
-                  HomeMenuTile(
-                    icon: Icons.grid_view_outlined,
-                    title: tr(context, 'Page Thumbnails'),
-                    subtitle: tr(context, 'Find your place visually'),
-                    onTap: () => _openPageStripPage(context),
-                  ),
-                if (controller.isCompareEnabled)
-                  HomeMenuTile(
-                    icon: Icons.compare_outlined,
-                    title: tr(context, 'Compare Editions'),
-                    subtitle: tr(context, 'Study Mushaf pages side by side'),
-                    onTap: () => _openComparePage(context),
-                  ),
-                if (controller.isKanzulStudyEnabled)
-                  HomeMenuTile(
-                    icon: Icons.translate_rounded,
-                    title: tr(context, 'Kanzul Iman Study'),
-                    subtitle: tr(context, 'Read with a deeper understanding'),
-                    onTap: () => _openKanzulStudyPage(context),
-                  ),
-                HomeMenuTile(
-                  icon: Icons.menu_book_outlined,
-                  title: tr(context, 'Word study & collections'),
-                  subtitle: tr(context, 'Translation, notes and reflection'),
-                  onTap: () => Navigator.of(context).push(buildReaderPageRoute<void>(builder: (_) => QuranStudyScreen(controller: controller))),
-                ),
-                HomeMenuTile(
-                  icon: Icons.tune_rounded,
-                  title: tr(context, 'Settings'),
-                  subtitle: tr(context, 'Make your reading space your own'),
-                  onTap: () => _openSettingsPage(context),
-                ),
-              ];
-
-              return Scaffold(
-                backgroundColor: theme.scaffoldBackgroundColor,
-                bottomNavigationBar: desktop
-                    ? null
-                    : SafeArea(
-                        top: false,
-                        minimum: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                        child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surface,
-                          borderRadius: BorderRadius.circular(AppRadii.xl),
-                          border: Border.all(
-                            color: theme.dividerColor.withValues(alpha: 0.8),
-                          ),
-                          boxShadow: AppDecor.of(context).floatShadow,
-                        ),
-                        child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadii.xl),
-                        child: NavigationBar(
-                          backgroundColor: Colors.transparent,
-                          height: 68,
-                          selectedIndex: 0,
-                          onDestinationSelected: selectDestination,
-                          destinations: [
-                            NavigationDestination(
-                              icon: Icon(Icons.home_outlined),
-                              selectedIcon: Icon(Icons.home_rounded),
-                              label: tr(context, 'Home'),
-                            ),
-                            NavigationDestination(
-                              icon: Icon(Icons.menu_book_outlined),
-                              label: tr(context, 'Read'),
-                            ),
-                            NavigationDestination(
-                              icon: Icon(Icons.bookmark_border_rounded),
-                              label: tr(context, 'Saved'),
-                            ),
-                            NavigationDestination(
-                              icon: Icon(Icons.tune_rounded),
-                              label: tr(context, 'Settings'),
-                            ),
-                          ],
-                        ),
-                        ),
-                        ),
-                      ),
-                extendBody: true,
-                body: Stack(
-                  children: [
-                    const Positioned.fill(
-                      child: IgnorePointer(child: _HomeAura()),
-                    ),
-                    SafeArea(
-                  bottom: false,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (desktop)
-                        _HomeNavigation(onSelected: selectDestination),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          padding: EdgeInsets.fromLTRB(
-                            desktop ? 40 : 20,
-                            desktop ? 28 : 20,
-                            desktop ? 40 : 20,
-                            desktop ? 32 : 124,
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 1120),
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final wide = constraints.maxWidth >= 820;
-                                  final totalPages = controller.totalPages;
-                                  final hero = AppStagger(
-                                    index: 0,
-                                    child: HomeHeroCard(
-                                      progress: totalPages <= 0
-                                          ? 0
-                                          : (controller.currentPageNumber /
-                                                    totalPages)
-                                                .clamp(0.0, 1.0),
-                                      title: chapterLabel,
-                                      subtitle: tr(context, '$editionLabel · $pageLabel'),
-                                      page: controller.currentPage,
-                                      compact: !wide,
-                                      currentPage: controller.currentPageNumber,
-                                      totalPages: totalPages,
-                                      onResume: () => _openReader(context),
-                                    ),
-                                  );
-                                  final rhythm = AppStagger(
-                                    index: 2,
-                                    child: HomeDailyFocusCard(
-                                      pages: controller.dailyTargetPages,
-                                      completedPages:
-                                          controller.dailyProgressPages,
-                                      streakDays: controller.readingStreakCount,
-                                      compact: !wide,
-                                      onTap: () => _openDashboardPage(context),
-                                    ),
-                                  );
-                                  final quickActions = AppStagger(
-                                    index: 1,
-                                    child: IntrinsicHeight(
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          Expanded(
-                                            child: HomeQuickAction(
-                                              icon: Icons.menu_book_outlined,
-                                              label: 'Surah',
-                                              onTap: () => _openSearchPage(
-                                                context,
-                                                title: tr(context, 'Surah Index'),
-                                                initialTab: 0,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: HomeQuickAction(
-                                              icon: Icons.layers_outlined,
-                                              label: 'Juz',
-                                              onTap: () => _openSearchPage(
-                                                context,
-                                                title: tr(context, 'Juz Index'),
-                                                initialTab: 1,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: HomeQuickAction(
-                                              icon: Icons.search_rounded,
-                                              label: 'Search',
-                                              onTap: () =>
-                                                  controller.isAiStudioEnabled
-                                                  ? _openAiStudioPage(
-                                                      context,
-                                                      initialTool: QuranAiTool
-                                                          .smartSearch,
-                                                    )
-                                                  : _openSearchPage(
-                                                      context,
-                                                      title: tr(context, 'Search'),
-                                                      initialTab: 0,
-                                                    ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                  final editionSelector = AppStagger(
-                                    index: 3,
-                                    child: HomeEditionSelector(
-                                      editions:
-                                          controller.availableImageEditions,
-                                      selectedEdition: settings.mushafEdition,
-                                      isEditionReady:
-                                          controller.isMushafEditionReady,
-                                      isEditionDownloading:
-                                          controller.isOfflinePackDownloading,
-                                      downloadProgressForEdition: controller
-                                          .offlinePackProgressForEdition,
-                                      onSelectEdition:
-                                          controller.selectMushafEdition,
-                                      onDownloadEdition: (edition) =>
-                                          _openAssetPacksPage(context),
-                                      nightMode: settings.nightMode,
-                                      onToggleNightMode:
-                                          controller.toggleNightMode,
-                                    ),
-                                  );
-                                  final announcements = controller
-                                      .adminAnnouncements
-                                      .where((item) => item.active)
-                                      .toList(growable: false);
-
-                                  // Feature tiles: the first four lead as
-                                  // illustrated cards, the rest follow as a
-                                  // calmer grid. Order is unchanged.
-                                  final textScale = MediaQuery.textScalerOf(
-                                    context,
-                                  ).scale(1);
-                                  final roomy = constraints.maxWidth >= 900;
-                                  final single =
-                                      constraints.maxWidth < 320 ||
-                                      (textScale > 1.3 &&
-                                          constraints.maxWidth < 420);
-                                  final columns = roomy
-                                      ? 3
-                                      : single
-                                      ? 1
-                                      : 2;
-                                  final featuredColumns = roomy
-                                      ? 4
-                                      : single
-                                      ? 1
-                                      : 2;
-                                  final tileWidth =
-                                      (constraints.maxWidth -
-                                          12 * (columns - 1)) /
-                                      columns;
-                                  final featuredCount = actions.length < 4
-                                      ? actions.length
-                                      : 4;
-                                  // A tile left alone on the last row takes
-                                  // the full width, so it lays out sideways.
-                                  final loneLast =
-                                      (actions.length - featuredCount) %
-                                          columns ==
-                                      1;
-                                  Widget tile(int index, {required bool featured}) {
-                                    final action = actions[index];
-                                    return AppStagger(
-                                      index: 4 + index,
-                                      child: HomeMenuTile(
-                                        icon: action.icon,
-                                        title: action.title,
-                                        subtitle: action.subtitle,
-                                        onTap: action.onTap,
-                                        accentIndex: index,
-                                        featured: featured,
-                                        horizontal: featured
-                                            ? roomy
-                                            : tileWidth >= 250 ||
-                                                  (loneLast &&
-                                                      index ==
-                                                          actions.length - 1),
-                                      ),
-                                    );
-                                  }
-
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const HomeLogoBadge(),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  tr(context, controller.homeHeroTitle),
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: theme
-                                                      .textTheme
-                                                      .titleMedium
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        height: 1.2,
-                                                      ),
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  tr(context, 'READ · REFLECT · RETURN'),
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelSmall
-                                                      ?.copyWith(
-                                                        color: theme
-                                                            .colorScheme
-                                                            .secondary,
-                                                        letterSpacing: 1.6,
-                                                        fontSize: 10,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: theme.colorScheme.surface,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: theme.dividerColor
-                                                    .withValues(alpha: 0.8),
-                                              ),
-                                              boxShadow: AppDecor.of(
-                                                context,
-                                              ).cardShadow,
-                                            ),
-                                            child: IconButton(
-                                              tooltip: tr(context, 'Reading settings'),
-                                              onPressed: () =>
-                                                  _openSettingsPage(context),
-                                              style: IconButton.styleFrom(
-                                                shape: const CircleBorder(),
-                                              ),
-                                              icon: const Icon(
-                                                Icons.tune_rounded,
-                                                size: 20,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      SizedBox(height: desktop ? 32 : 24),
-                                      Text(
-                                        tr(context, 'Assalamu Alaikum'),
-                                        textScaler: MediaQuery.textScalerOf(
-                                          context,
-                                        ).clamp(maxScaleFactor: 1.3),
-                                        style: theme.textTheme.headlineMedium
-                                            ?.copyWith(
-                                              color:
-                                                  theme.colorScheme.onSurface,
-                                              fontSize:
-                                                  (theme
-                                                          .textTheme
-                                                          .headlineMedium
-                                                          ?.fontSize ??
-                                                      28) *
-                                                  (wide ? 1.2 : 1.08),
-                                            ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        tr(context, controller.homeHeroSubtitle(
-                                          chapterLabel: chapterLabel,
-                                          pageLabel: pageLabel,
-                                          editionLabel: editionLabel,
-                                        )),
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color: theme
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      const HomeOrnamentDivider(),
-                                      const SizedBox(height: 20),
-                                      if (wide)
-                                        IntrinsicHeight(
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              Expanded(flex: 7, child: hero),
-                                              const SizedBox(width: 16),
-                                              Expanded(flex: 4, child: rhythm),
-                                            ],
-                                          ),
-                                        )
-                                      else
-                                        hero,
-                                      const SizedBox(height: 20),
-                                      quickActions,
-                                      if (!wide) ...[
-                                        const SizedBox(height: 16),
-                                        rhythm,
-                                      ],
-                                      const SizedBox(height: 16),
-                                      editionSelector,
-                                      if (announcements.isNotEmpty) ...[
-                                        const SizedBox(height: 16),
-                                        _AnnouncementsCard(
-                                          announcements: announcements,
-                                        ),
-                                      ],
-                                      const SizedBox(height: 32),
-                                      HomeSectionTitle(
-                                        title: tr(context, 'Your reading companions'),
-                                        subtitle:
-                                            tr(context, 'Save a place. Listen. Study a little deeper.'),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      HomeTileGrid(
-                                        columns: featuredColumns,
-                                        children: [
-                                          for (
-                                            var index = 0;
-                                            index < featuredCount;
-                                            index++
-                                          )
-                                            tile(index, featured: true),
-                                        ],
-                                      ),
-                                      if (actions.length > featuredCount) ...[
-                                        const SizedBox(height: 12),
-                                        HomeTileGrid(
-                                          columns: columns,
-                                          children: [
-                                            for (
-                                              var index = featuredCount;
-                                              index < actions.length;
-                                              index++
-                                            )
-                                              tile(index, featured: false),
-                                          ],
-                                        ),
-                                      ],
-                                      const SizedBox(height: 24),
-                                      _OfflinePacksCard(
-                                        bundledEdition: MushafEdition.lines16,
-                                        downloadableCount:
-                                            controller.downloadableZipPackCount,
-                                        downloadedCount:
-                                            controller.downloadedZipPackCount,
-                                        activeDownloadEdition: controller
-                                            .activeOfflineDownloadEdition,
-                                        activeDownloadProgress:
-                                            controller
-                                                    .activeOfflineDownloadEdition ==
-                                                null
-                                            ? 0
-                                            : controller
-                                                  .offlinePackProgressForEdition(
-                                                    controller
-                                                        .activeOfflineDownloadEdition!,
-                                                  ),
-                                        onOpenPacks: () =>
-                                            _openAssetPacksPage(context),
-                                        onDownloadNext: () =>
-                                            _downloadFirstAvailablePack(
-                                              context,
-                                            ),
-                                        onCancelActiveDownload: controller
-                                            .cancelAllOfflinePackDownloads,
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+  Widget build(BuildContext context) => ReaderAnalyticsScreen(name: const ['home_quran', 'home_listen', 'home_prayer', 'home_more'][_tab], child:  AnimatedBuilder(
+    animation: Listenable.merge([controller.pageListenable, controller.settingsListenable,
+      controller.contentListenable, controller.experienceListenable, controller.loadingListenable]),
+    builder: (context, _) {
+      final settings = controller.settings;
+      final experience = controller.experienceSettings;
+      return Theme(data: settings.nightMode
+          ? AppTheme.dark(highContrast: experience.highContrastMode, largerText: experience.largerTextMode)
+          : AppTheme.light(highContrast: experience.highContrastMode, largerText: experience.largerTextMode),
+        child: Builder(builder: (context) {
+          if (controller.isLoading) return BootstrapSplash(nightMode: settings.nightMode);
+          final localization = ReaderLocalizationScope.of(context);
+          final wide = MediaQuery.sizeOf(context).width >= 840 && MediaQuery.sizeOf(context).height >= 500;
+          final labels = ['Quran', 'Listen', 'Prayer', 'More'];
+          const icons = [Icons.menu_book_outlined, Icons.headphones_outlined, Icons.mosque_outlined, Icons.apps_outlined];
+          final body = IndexedStack(index: _tab, children: [
+            for (var index = 0; index < 4; index++)
+              if (!_visited.contains(index)) const SizedBox.shrink()
+              else switch (index) {
+                0 => _quran(context),
+                1 => controller.isAudioEnabled
+                  ? ReaderAudioContent(controller: controller, showHandle: false, voiceActive: _tab == 1)
+                  : Center(child: Text(tr(context, 'Recitation is not available right now.'))),
+                2 => _prayer(context),
+                _ => _more(context),
+              },
+          ]);
+          return PopScope(canPop: _tab == 0, onPopInvokedWithResult: (didPop, result) {
+            if (!didPop && _tab != 0) _selectTab(0);
+          }, child: Scaffold(
+            appBar: AppBar(title: Text(tr(context, 'Quran Pak 16 Line: Dual Page'),
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+              actions: [
+                  const ReaderVoiceControlButton(),
+                  IconButton(
+                    tooltip: tr(context, settings.nightMode ? 'Use light app theme' : 'Use dark app theme'),
+                    icon: Icon(settings.nightMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+                    onPressed: ReaderAnalyticsService.instance.action('quran_home_screen.toggle_night_mode', () => controller.toggleNightMode(!settings.nightMode))),
+                  IconButton(
+                    tooltip: tr(context, 'Interface language'),
+                    icon: const Icon(Icons.language_outlined),
+                    onPressed: ReaderAnalyticsService.instance.action('quran_home_screen.language', () async {
+                      final language = await ReaderSearchableDropdown.showOptions<ReaderLanguage>(
+                        context,
+                        selected: localization.language,
+                        title: tr(context, 'Interface language'),
+                        items: [for (final language in ReaderLanguage.values.where((language) => language != ReaderLanguage.romanUrdu))
+                      DropdownMenuItem<ReaderLanguage>(
+                        value: language,
+                        child: Text(language.label,
+                          locale: Locale(switch (language) {
+                            ReaderLanguage.urdu => 'ur', ReaderLanguage.arabic => 'ar', _ => 'en'}),
+                          textDirection: language == ReaderLanguage.urdu || language == ReaderLanguage.arabic
+                              ? TextDirection.rtl : TextDirection.ltr,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.8, letterSpacing: 0))),
                     ],
+                      );
+                      if (language == null || !context.mounted) return;
+                      try {
+                        await localization.setLanguage(language);
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(tr(context, 'Unable to save interface language.'))));
+                        }
+                      }
+                    }),
                   ),
-                ),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
+                IconButton(tooltip: tr(context, 'Settings'), icon: const Icon(Icons.settings_outlined),
+                onPressed: ReaderAnalyticsService.instance.action('quran_home_screen.open_settings_page', () => _openSettingsPage(context)))]),
+            bottomNavigationBar: wide ? null : SafeArea(top: false, child: NavigationBar(
+              selectedIndex: _tab, onDestinationSelected: ReaderAnalyticsService.instance.change('quran_home_screen.select_tab', _selectTab),
+              height: 80, labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              destinations: [for (var i = 0; i < labels.length; i++)
+                NavigationDestination(icon: Icon(icons[i]), label: tr(context, labels[i]))],
+            )),
+            body: SafeArea(child: Row(children: [
+              if (wide) NavigationRail(selectedIndex: _tab, onDestinationSelected: ReaderAnalyticsService.instance.change('quran_home_screen.select_tab_2', _selectTab),
+                labelType: NavigationRailLabelType.all,
+                destinations: [for (var i = 0; i < labels.length; i++)
+                  NavigationRailDestination(icon: Icon(icons[i]), label: Text(tr(context, labels[i])))]),
+              Expanded(child: Stack(children: [const Positioned.fill(child: IgnorePointer(child: _HomeAura())),
+                Positioned.fill(child: body)])),
+            ])),
+          ));
+        }),
+      );
+    },
+  ));
 }
 
-/// Soft emerald and gold light behind the top of the home screen.
 class _HomeAura extends StatelessWidget {
   const _HomeAura();
 
@@ -1021,287 +884,6 @@ class _HomeAura extends StatelessWidget {
           child: glow(decor.gold.withValues(alpha: dark ? 0.12 : 0.26), 400),
         ),
       ],
-    );
-  }
-}
-
-class _HomeNavigation extends StatelessWidget {
-  const _HomeNavigation({required this.onSelected});
-  final ValueChanged<int> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final decor = AppDecor.of(context);
-    final ivory = decor.onHero;
-    final gold = decor.gold;
-    return Container(
-      width: 232,
-      decoration: BoxDecoration(gradient: decor.heroGradient),
-      padding: const EdgeInsets.fromLTRB(18, 30, 18, 24),
-      child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: IntrinsicHeight(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 35),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: gold.withValues(alpha: 0.55),
-                            ),
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                          child: Icon(
-                            Icons.menu_book_rounded,
-                            color: gold,
-                            size: 28,
-                          ),
-                        ),
-                        const SizedBox(height: 15),
-                        Text(
-                          tr(context, 'Quran Reader'),
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: ivory,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          tr(context, 'YOUR PERSONAL MUSHAF'),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: gold,
-                            letterSpacing: 1.1,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: 14,
-                      bottom: 14,
-                    ),
-                    child: Text(
-                      tr(context, 'LIBRARY'),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        letterSpacing: 1.4,
-                        color: gold.withValues(alpha: 0.9),
-                      ),
-                    ),
-                  ),
-                  for (final item in const [
-                    (Icons.home_outlined, 'Home'),
-                    (Icons.menu_book_outlined, 'Read Quran'),
-                    (Icons.bookmark_border_rounded, 'Saved places'),
-                    (Icons.tune_rounded, 'Settings'),
-                  ].indexed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: item.$1 == 0
-                            ? ivory.withValues(alpha: 0.14)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(AppRadii.md),
-                        child: ListTile(
-                          leading: Icon(
-                            item.$2.$1,
-                            color: item.$1 == 0
-                                ? gold
-                                : ivory.withValues(alpha: 0.7),
-                            size: 22,
-                          ),
-                          title: Text(
-                            tr(context, item.$2.$2),
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: ivory,
-                              fontWeight: item.$1 == 0
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                          onTap: () => onSelected(item.$1),
-                        ),
-                      ),
-                    ),
-                  const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 40, 12, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(width: 30, height: 1, color: gold),
-                        const SizedBox(height: 18),
-                        Text(
-                          tr(context, 'A little, every day.'),
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: ivory,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          tr(context, 'A quiet moment.\nA lasting connection.'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: ivory.withValues(alpha: 0.7),
-                            height: 1.7,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OfflinePacksCard extends StatelessWidget {
-  const _OfflinePacksCard({
-    required this.bundledEdition,
-    required this.downloadableCount,
-    required this.downloadedCount,
-    required this.activeDownloadEdition,
-    required this.activeDownloadProgress,
-    required this.onOpenPacks,
-    required this.onDownloadNext,
-    required this.onCancelActiveDownload,
-  });
-
-  final MushafEdition bundledEdition;
-  final int downloadableCount;
-  final int downloadedCount;
-  final MushafEdition? activeDownloadEdition;
-  final double activeDownloadProgress;
-  final VoidCallback onOpenPacks;
-  final VoidCallback onDownloadNext;
-  final VoidCallback onCancelActiveDownload;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDownloading = activeDownloadEdition != null;
-    final progressPercent = (activeDownloadProgress * 100).round();
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: Border.all(
-          color: theme.dividerColor.withValues(alpha: 0.7),
-        ),
-        boxShadow: AppDecor.of(context).cardShadow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    Icons.download_for_offline_outlined,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(context, 'Offline Quran packs'),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        tr(context, '${tr(context, bundledEdition.label)} is ready offline. $downloadableCount more pack(s) can be downloaded.'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (isDownloading) ...[
-              Text(
-                tr(context, 'Downloading ${activeDownloadEdition!.label} ($progressPercent%)'),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value:
-                    activeDownloadProgress <= 0 || activeDownloadProgress >= 1
-                        ? null
-                        : activeDownloadProgress,
-                minHeight: 8,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              const SizedBox(height: 12),
-            ] else
-              Text(
-                tr(context, downloadedCount == 0
-                    ? 'Download extra editions once, then read them without internet.'
-                    : '$downloadedCount downloaded edition(s) are stored on this device.'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton.icon(
-                  onPressed: downloadableCount == 0 ? null : onDownloadNext,
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text(tr(context, 'Download next')),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onOpenPacks,
-                  icon: const Icon(Icons.list_alt_rounded),
-                  label: Text(tr(context, 'Manage packs')),
-                ),
-                if (isDownloading)
-                  OutlinedButton.icon(
-                    onPressed: onCancelActiveDownload,
-                    icon: const Icon(Icons.close_rounded),
-                    label: Text(tr(context, 'Cancel all')),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1386,7 +968,7 @@ class _AnnouncementsCard extends StatelessWidget {
                       tr(context, announcement.body),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
-                        height: 1.35,
+                        height: AppTheme.scriptLineHeight(1.35),
                       ),
                     ),
                   ],

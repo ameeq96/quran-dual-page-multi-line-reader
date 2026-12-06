@@ -1,6 +1,8 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../core/constants/quran_constants.dart';
@@ -160,11 +162,11 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                           return ChoiceChip(
                             label: Text(tr(context, mode.label)),
                             selected: _mode == mode,
-                            onSelected: (_) {
+                            onSelected: ReaderAnalyticsService.instance.change('kanzul_iman_study_sheet.on_selected', (_) {
                               setState(() {
                                 _mode = mode;
                               });
-                            },
+                            }),
                           );
                         }).toList(growable: false),
                       ),
@@ -182,18 +184,18 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                               return ChoiceChip(
                                 label: Text(tr(context, edition.label)),
                                 selected: edition == _studyEdition,
-                                onSelected: (_) {
+                                onSelected: ReaderAnalyticsService.instance.change('kanzul_iman_study_sheet.on_selected_2', (_) {
                                   setState(() {
                                     _studyEdition = edition;
                                   });
-                                },
+                                }),
                               );
                             }),
                             ActionChip(
                               avatar: const Icon(Icons.compare_arrows_rounded),
                               label: Text(tr(context, 'Use in reader')),
-                              onPressed: () async {
-                                final confirmation = tr(context, '${_studyEdition.label} is now active in the reader.');
+                              onPressed: ReaderAnalyticsService.instance.action('kanzul_iman_study_sheet.on_pressed', () async {
+                                final confirmation = ReaderMessages.of(context).editionNowActive(tr(context, _studyEdition.label));
                                 final messenger = ScaffoldMessenger.of(context);
                                 await widget.controller
                                     .selectMushafEdition(_studyEdition);
@@ -207,7 +209,7 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                                     ),
                                   ),
                                 );
-                              },
+                              }),
                             ),
                           ],
                         ),
@@ -224,8 +226,10 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                         Expanded(
                           child: _StudyPagePanel(
                             title: _studyEdition.label,
-                            subtitle:
-                                tr(context, '${_studyEdition.companyLabel} - Page ${quranPage.number}'),
+                            subtitle: ReaderMessages.of(context).labelWithPage(
+                              tr(context, _studyEdition.companyLabel),
+                              quranPage.number,
+                            ),
                             page: quranPage,
                             settings: readerSettings,
                           ),
@@ -247,8 +251,10 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                   if (showQuran)
                     _StudyPagePanel(
                       title: _studyEdition.label,
-                      subtitle:
-                          tr(context, '${_studyEdition.companyLabel} - Page ${quranPage.number}'),
+                      subtitle: ReaderMessages.of(context).labelWithPage(
+                        tr(context, _studyEdition.companyLabel),
+                        quranPage.number,
+                      ),
                       page: quranPage,
                       settings: readerSettings,
                     ),
@@ -280,7 +286,7 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                             : 'Bundled Urdu translation for this page is not available yet, but the scanned Kanzul Iman page above remains available for study.'),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
-                          height: 1.7,
+                          height: AppTheme.scriptLineHeight(1.7),
                         ),
                       ),
                     ],

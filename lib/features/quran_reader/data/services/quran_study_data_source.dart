@@ -40,36 +40,13 @@ class QuranStudyDataSource {
       _bundle.loadString('assets/quran_pages/quran_page_insights.json'),
       _bundle.loadString('assets/quran_pages/quran_study_fatihah_glosses.json'),
     ]);
-    final words = await compute(parseQuranStudyMorphology, payloads[0]);
-    final insights = jsonDecode(payloads[1]) as Map<String, dynamic>;
-    final glosses = jsonDecode(payloads[2]) as Map<String, dynamic>;
+    final parsed = await compute(_parseStudyBundle, payloads);
     if (_disposed) return;
-    _words = words;
-    _glosses = Map<String, dynamic>.from(glosses['verses'] as Map);
-    for (final chapter in insights['chapters'] as List) {
-      final value = chapter as Map;
-      _chapters[value['id'] as int] = value['nameSimple'] as String;
-    }
-    for (final page in insights['pages'] as List) {
-      for (final verse in (page as Map)['verses'] as List) {
-        final value = Map<String, dynamic>.from(verse as Map);
-        _verses[value['verseKey'] as String] = value;
-      }
-    }
-    final roots = <String, Set<String>>{};
-    final references = _words.keys.where(_verses.containsKey).toList()
-      ..sort(_compareStudyReferences);
-    for (final reference in references) {
-      for (final word in _words[reference]!) {
-        for (final root in word.root?.split(' / ') ?? const <String>[]) {
-          final key = _studyRootKey(root);
-          if (key.isNotEmpty) roots.putIfAbsent(key, () => <String>{}).add(reference);
-        }
-      }
-    }
-    _rootReferences.clear();
-    _rootReferences.addAll(roots.map((root, references) =>
-        MapEntry(root, List<String>.unmodifiable(references))));
+    _words = parsed.words;
+    _glosses = parsed.glosses;
+    _chapters.addAll(parsed.chapters);
+    _verses.addAll(parsed.verses);
+    _rootReferences.addAll(parsed.roots);
   }
 
   List<String> referencesForRoot(String root) =>
@@ -165,6 +142,41 @@ class QuranStudyDataSource {
   }
 
   void dispose() { _disposed = true; _online.clear(); _client.close(); }
+}
+
+({Map<String, List<QuranStudyWord>> words, Map<String, dynamic> glosses,
+  Map<int, String> chapters, Map<String, Map<String, dynamic>> verses,
+  Map<String, List<String>> roots}) _parseStudyBundle(List<String> payloads) {
+    final words = parseQuranStudyMorphology(payloads[0]);
+    final insights = jsonDecode(payloads[1]) as Map<String, dynamic>;
+    final glosses = jsonDecode(payloads[2]) as Map<String, dynamic>;
+    final parsedGlosses = Map<String, dynamic>.from(glosses['verses'] as Map);
+    final chapters = <int, String>{};
+    final verses = <String, Map<String, dynamic>>{};
+    for (final chapter in insights['chapters'] as List) {
+      final value = chapter as Map;
+      chapters[value['id'] as int] = value['nameSimple'] as String;
+    }
+    for (final page in insights['pages'] as List) {
+      for (final verse in (page as Map)['verses'] as List) {
+        final value = Map<String, dynamic>.from(verse as Map);
+        verses[value['verseKey'] as String] = value;
+      }
+    }
+    final roots = <String, Set<String>>{};
+    final rootKeys = <String, String>{};
+    final references = words.keys.where(verses.containsKey).toList()
+      ..sort(_compareStudyReferences);
+    for (final reference in references) {
+      for (final word in words[reference]!) {
+        for (final root in word.root?.split(' / ') ?? const <String>[]) {
+          final key = rootKeys.putIfAbsent(root, () => _studyRootKey(root));
+          if (key.isNotEmpty) roots.putIfAbsent(key, () => <String>{}).add(reference);
+        }
+      }
+    }
+    return (words: words, glosses: parsedGlosses, chapters: chapters, verses: verses,
+      roots: roots.map((root, references) => MapEntry(root, List<String>.unmodifiable(references))));
 }
 
 String _studyRootKey(String value) => value.replaceAll(

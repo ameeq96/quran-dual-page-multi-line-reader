@@ -108,6 +108,31 @@ const _takbir = WorshipText(
   'الله أعظم من كل شيء.',
 );
 
+const worshipDuas = <WorshipDhikr>[
+  WorshipDhikr(
+    id: 'dua_good_in_both_worlds', group: 'duas',
+    title: WorshipText('Good in both worlds', 'دنیا و آخرت کی بھلائی', 'خير الدنيا والآخرة'),
+    arabic: 'اللَّهُمَّ رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً، وَفِي الآخِرَةِ حَسَنَةً، وَقِنَا عَذَابَ النَّارِ',
+    meaning: WorshipText(
+      'A prayer for goodness in this life and the next, and protection from the Fire.',
+      'اس دنیا اور آخرت کی بھلائی اور آگ کے عذاب سے حفاظت کی دعا۔',
+      'دعاء بخير الدنيا والآخرة والوقاية من عذاب النار.'),
+    target: 1,
+    reference: WorshipReference('Sahih al-Bukhari 6389', 'https://sunnah.com/bukhari:6389'),
+  ),
+  WorshipDhikr(
+    id: 'dua_forgiveness_guidance', group: 'duas',
+    title: WorshipText('Forgiveness and guidance', 'مغفرت اور ہدایت', 'المغفرة والهداية'),
+    arabic: 'اللَّهُمَّ اغْفِرْ لِي وَارْحَمْنِي وَاهْدِنِي وَارْزُقْنِي',
+    meaning: WorshipText(
+      'A prayer asking Allah for forgiveness, mercy, guidance and provision.',
+      'اللہ سے مغفرت، رحمت، ہدایت اور رزق مانگنے کی دعا۔',
+      'دعاء بطلب المغفرة والرحمة والهداية والرزق من الله.'),
+    target: 1,
+    reference: WorshipReference('Sahih Muslim 2697a', 'https://sunnah.com/muslim:2697a'),
+  ),
+];
+
 final worshipAzkar = <WorshipDhikr>[
   for (final group in ['after_prayer', 'bedtime']) ...[
     WorshipDhikr(
@@ -191,6 +216,7 @@ final worshipAzkar = <WorshipDhikr>[
 ];
 
 const worshipDhikrGroups = <String, WorshipText>{
+  'duas': WorshipText('Duas', 'دعائیں', 'الأدعية'),
   'morning': WorshipText('Morning', 'صبح', 'الصباح'),
   'evening': WorshipText('Evening', 'شام', 'المساء'),
   'after_prayer': WorshipText('After prayer', 'نماز کے بعد', 'بعد الصلاة'),

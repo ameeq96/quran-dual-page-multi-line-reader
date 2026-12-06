@@ -104,6 +104,28 @@ void main() {
     expect(playback.pauses, 0);
   });
 
+  test('Surah completion pauses once and cancelled end mode keeps playback',
+      () async {
+    playback = _Playback();
+    addTearDown(playback.dispose);
+    await playback.practice.setStopAtEnd(true);
+    expect(playback.practice.stopAtEnd, isTrue);
+    expect(playback.lastLoop, isFalse);
+    playback.playing = true;
+    await playback.practice.chapterCompleted();
+    expect(playback.playing, isFalse);
+    expect(playback.practice.stopAtEnd, isFalse);
+    expect(playback.lastLoop, isTrue);
+    final pauses = playback.pauses;
+    await playback.practice.chapterCompleted();
+    expect(playback.pauses, pauses);
+    await playback.practice.setStopAtEnd(true);
+    await playback.practice.setStopAtEnd(false);
+    playback.playing = true;
+    await playback.practice.chapterCompleted();
+    expect(playback.playing, isTrue);
+  });
+
   test('invalid ranges and unsupported counts leave playback untouched',
       () async {
     playback = _Playback();
@@ -166,7 +188,7 @@ class _Playback {
           plays++;
           playing = true;
         },
-        loop: (enabled) async {},
+        loop: (enabled) async { lastLoop = enabled; },
         repeatChapter: () => true);
   }
   final positions = StreamController<Duration>.broadcast(sync: true);
@@ -175,6 +197,7 @@ class _Playback {
   bool playing = false;
   int plays = 0;
   int pauses = 0;
+  bool lastLoop = false;
   final seeks = <Duration>[];
   Completer<void>? seekGate;
   void dispose() {

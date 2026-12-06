@@ -1,7 +1,9 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../controllers/quran_reader_controller.dart';
 import 'app_motion.dart';
@@ -23,7 +25,12 @@ class ReaderNowPlayingBar extends StatelessWidget {
     final chapter = controller.selectedAudioChapter;
     final theme = Theme.of(context);
     final reciterName = audio.selectedReciter?.displayName ?? 'Select reciter';
-    final title = chapter?.nameSimple ?? 'Audio recitation';
+    final title = chapter == null
+        ? 'Audio recitation'
+        : ReaderMessages.of(context).surahName(
+            simple: chapter.nameSimple,
+            arabic: chapter.nameArabic,
+          );
     final subtitle = controller.hasAudioResumePoint
         ? '$reciterName | Resume ${_formatMillis(controller.audioResumePositionMillis)}'
         : reciterName;
@@ -48,7 +55,7 @@ class ReaderNowPlayingBar extends StatelessWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: onOpenAudio,
+                onTap: ReaderAnalyticsService.instance.action('reader_now_playing_bar.on_tap', onOpenAudio),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 10),
                   child: Column(
@@ -97,7 +104,7 @@ class ReaderNowPlayingBar extends StatelessWidget {
                               height: 48,
                             ),
                             color: theme.colorScheme.primary,
-                            onPressed: chapter == null
+                            onPressed: ReaderAnalyticsService.instance.action('reader_now_playing_bar.pause_audio', chapter == null
                                 ? null
                                 : () {
                                     if (audio.isPlaying) {
@@ -105,7 +112,7 @@ class ReaderNowPlayingBar extends StatelessWidget {
                                     } else {
                                       controller.playSelectedSurah();
                                     }
-                                  },
+                                  }),
                             icon: Icon(
                               audio.isPlaying
                                   ? Icons.pause_circle_filled_rounded
@@ -120,11 +127,11 @@ class ReaderNowPlayingBar extends StatelessWidget {
                               height: 48,
                             ),
                             color: theme.colorScheme.onSurfaceVariant,
-                            onPressed: audio.currentChapterId == null
+                            onPressed: ReaderAnalyticsService.instance.action('reader_now_playing_bar.stop_audio', audio.currentChapterId == null
                                 ? null
                                 : () {
                                     controller.stopAudio();
-                                  },
+                                  }),
                             icon: const Icon(Icons.stop_circle_outlined),
                           ),
                         ],

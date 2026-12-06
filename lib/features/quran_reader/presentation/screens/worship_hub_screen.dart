@@ -1,3 +1,5 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -223,7 +225,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
       title: Text(_s(title)),
       subtitle: Text(_s(subtitle)),
       trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
+      onTap: ReaderAnalyticsService.instance.action('worship_hub_screen.on_tap', onTap),
     ),
   );
   Widget _notice(String text) => Padding(
@@ -232,7 +234,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => ReaderAnalyticsScreen(name: 'worship_hub', child:  AnimatedBuilder(
     animation: ReaderLocalization.instance,
     builder: (context, _) {
       final title = switch (_section) {
@@ -278,9 +280,20 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
               compact: !overview,
               onBack: overview
                   ? AppPageHeader.popAction(context)
-                  : () => setState(() => _section = 'overview'),
+                  : () => setState(() {
+                      _section = 'overview';
+                      _error = null;
+                    }),
             );
-            return Scaffold(
+            return PopScope(
+              canPop: overview,
+              onPopInvokedWithResult: (didPop, result) {
+                if (!didPop && !overview) setState(() {
+                    _section = 'overview';
+                    _error = null;
+                  });
+              },
+              child: Scaffold(
           // Zero-height bar: keeps the status bar styling and top inset while
           // the hero header in the body carries title and back.
           appBar: AppBar(toolbarHeight: 0, automaticallyImplyLeading: false),
@@ -309,7 +322,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                         if (_error != null) _notice(_error!),
                         if (!_ready && _error != null)
                           OutlinedButton(
-                            onPressed: () => unawaited(_load()),
+                            onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed', () => unawaited(_load())),
                             child: Text(_s('Retry')),
                           ),
                         if (_ready)
@@ -330,12 +343,13 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                     ),
             ),
           ),
+              ),
             );
           },
         ),
       );
     },
-  );
+  ));
 
   List<Widget> _overview() => [
     _feature(
@@ -420,10 +434,10 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
     ),
     if (_prayer.isWeb && !_prayer.audioEnabled)
       FilledButton.tonal(
-        onPressed: () async {
+        onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_2', () async {
           await _prayer.enableAudio();
           if (mounted) setState(() {});
-        },
+        }),
         child: Text(_s('Enable reminder audio')),
       ),
   ];
@@ -496,7 +510,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
 
   List<Widget> _diary() => [
     _card(_t('Your school and record', 'آپ کا مسلک اور ریکارڈ', 'مذهبك وسجلك'), [
-      DropdownButtonFormField<String>(
+      ReaderSearchableDropdown<String>(
         initialValue: _store.fiqh,
         isExpanded: true,
         decoration: InputDecoration(labelText: _s('Choose your fiqh school')),
@@ -507,18 +521,18 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
               child: Text(_s(school[0].toUpperCase() + school.substring(1))),
             ),
         ],
-        onChanged: _working
+        onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.run', _working
             ? null
             : (value) {
                 if (value != null) _run(() => _store.setFiqh(value));
-              },
+              }),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         value: _store.includeWitr,
-        onChanged: _working
+        onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.run_2', _working
             ? null
-            : (value) => _run(() => _store.setIncludeWitr(value)),
+            : (value) => _run(() => _store.setIncludeWitr(value))),
         title: Text(_s('Include Witr in my record')),
       ),
       Text(
@@ -531,7 +545,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
       OutlinedButton.icon(
         icon: const Icon(Icons.calendar_month),
         label: Text(_day(_diaryDate)),
-        onPressed: () async {
+        onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_3', () async {
           final date = await showDatePicker(
             context: context,
             initialDate: _diaryDate,
@@ -539,7 +553,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
             lastDate: DateTime.now(),
           );
           if (date != null && mounted) setState(() => _diaryDate = date);
-        },
+        }),
       ),
       const SizedBox(height: 8),
       for (final prayer in _store.trackedPrayers) _diaryPrayerRow(prayer),
@@ -582,19 +596,19 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton(
-                    onPressed: _working ? null : () => _editOpening(prayer),
+                    onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_4', _working ? null : () => _editOpening(prayer)),
                     child: Text(_s('Starting balance')),
                   ),
                   FilledButton.tonal(
-                    onPressed: _working || _store.qazaBalance(prayer) == 0
+                    onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.run_3', _working || _store.qazaBalance(prayer) == 0
                         ? null
-                        : () => _run(() => _store.recordQaza(prayer, 1)),
+                        : () => _run(() => _store.recordQaza(prayer, 1))),
                     child: Text(_s('Completed one')),
                   ),
                   TextButton(
-                    onPressed: _working || _store.completedQaza(prayer) == 0
+                    onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.run_4', _working || _store.completedQaza(prayer) == 0
                         ? null
-                        : () => _run(() => _store.recordQaza(prayer, -1)),
+                        : () => _run(() => _store.recordQaza(prayer, -1))),
                     child: Text(_s('Undo')),
                   ),
                 ],
@@ -618,7 +632,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           ),
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 14, end: 8),
-            child: DropdownButton<String>(
+            child: ReaderSearchableDropdown<String>(
           value: _store.status(_day(_diaryDate), prayer),
           isExpanded: true,
           underline: const SizedBox.shrink(),
@@ -630,7 +644,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                 child: Text(_s(status[0].toUpperCase() + status.substring(1))),
               ),
           ],
-          onChanged: _working
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.run_5', _working
               ? null
               : (value) {
                   if (value != null) {
@@ -638,7 +652,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                       () => _store.setStatus(_day(_diaryDate), prayer, value),
                     );
                   }
-                },
+                }),
             ),
           ),
         );
@@ -726,12 +740,12 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
             label: Text(
               start == null ? _s('Choose first fasting day') : _day(start),
             ),
-            onPressed: () async {
+            onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_5', () async {
               final date = await _date(start ?? DateTime.now());
               if (date != null && mounted) setState(() => _ramadanStart = date);
-            },
+            }),
           ),
-          DropdownButtonFormField<int>(
+          ReaderSearchableDropdown<int>(
             initialValue: _ramadanDays,
             isExpanded: true,
             decoration: InputDecoration(
@@ -744,9 +758,9 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                   child: Text(_s('{days} days', args: {'days': d})),
                 ),
             ],
-            onChanged: (v) {
+            onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed', (v) {
               if (v != null) setState(() => _ramadanDays = v);
-            },
+            }),
           ),
           if (place != null) _notice('${_s(place.label)} · ${place.zone}'),
           if (fastDay != null)
@@ -776,7 +790,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           contentPadding: EdgeInsets.zero,
           title: Text(_s('Sehri and Iftar reminder tones')),
           value: _ramadanEnabled,
-          onChanged: (v) => setState(() => _ramadanEnabled = v),
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_2', (v) => setState(() => _ramadanEnabled = v)),
         ),
         _leadPicker(
           'Minutes before Sehri ends',
@@ -793,7 +807,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
         ], (v) => setState(() => _iftarLead = v)),
         _reminderNotice(),
         FilledButton(
-          onPressed: _working
+          onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.run_6', _working
               ? null
               : () => _run(() async {
                   if (start == null)
@@ -807,7 +821,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                     'sehriLeadMinutes': _sehriLead,
                     'iftarLeadMinutes': _iftarLead,
                   });
-                }, reminders: true),
+                }, reminders: true)),
           child: Text(_s('Save Ramadan plan')),
         ),
       ]),
@@ -821,7 +835,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
     ValueChanged<int> change,
   ) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: DropdownButtonFormField<int>(
+    child: ReaderSearchableDropdown<int>(
       initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: _s(title)),
@@ -832,9 +846,9 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
             child: Text(_s('{minutes} min', args: {'minutes': v})),
           ),
       ],
-      onChanged: (v) {
+      onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_3', (v) {
         if (v != null) change(v);
-      },
+      }),
     ),
   );
   Widget _reminderNotice() => _notice(
@@ -876,7 +890,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           controller: _masjidName,
           maxLength: 80,
           decoration: InputDecoration(labelText: _s('Masjid name')),
-          onChanged: (_) => setState(() => _verified = false),
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_4', (_) => setState(() => _verified = false)),
         ),
         TextField(
           controller: _masjidSource,
@@ -884,7 +898,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           decoration: InputDecoration(
             labelText: _s('Source / who confirmed these times'),
           ),
-          onChanged: (_) => setState(() => _verified = false),
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_5', (_) => setState(() => _verified = false)),
         ),
         for (final id in PrayerId.values)
           ListTile(
@@ -903,7 +917,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                     args: {'prayer': _s(id.label)},
                   ),
                   icon: const Icon(Icons.schedule),
-                  onPressed: () async {
+                  onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_6', () async {
                     final value = await showTimePicker(
                       context: context,
                       initialTime: TimeOfDay(
@@ -916,7 +930,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                         _jamaat[id.name] = value.hour * 60 + value.minute;
                         _verified = false;
                       });
-                  },
+                  }),
                 ),
                 if (_jamaat.containsKey(id.name))
                   IconButton(
@@ -925,10 +939,10 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                       args: {'prayer': _s(id.label)},
                     ),
                     icon: const Icon(Icons.close),
-                    onPressed: () => setState(() {
+                    onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_7', () => setState(() {
                       _jamaat.remove(id.name);
                       _verified = false;
-                    }),
+                    })),
                   ),
               ],
             ),
@@ -937,25 +951,25 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           spacing: 8,
           children: [
             OutlinedButton(
-              onPressed: () async {
+              onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_8', () async {
                 final d = await _date(_validFrom);
                 if (d != null && mounted)
                   setState(() {
                     _validFrom = d;
                     _verified = false;
                   });
-              },
+              }),
               child: Text(_s('From {date}', args: {'date': _day(_validFrom)})),
             ),
             OutlinedButton(
-              onPressed: () async {
+              onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_9', () async {
                 final d = await _date(_validUntil);
                 if (d != null && mounted)
                   setState(() {
                     _validUntil = d;
                     _verified = false;
                   });
-              },
+              }),
               child: Text(
                 _s('Until {date}', args: {'date': _day(_validUntil)}),
               ),
@@ -973,19 +987,19 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
           contentPadding: EdgeInsets.zero,
           value: _verified,
           title: Text(_s('Confirmed by me with my Masjid')),
-          onChanged: (v) => setState(() => _verified = v ?? false),
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_6', (v) => setState(() => _verified = v ?? false)),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: _masjidEnabled,
           title: Text(_s('Jamaat reminder tones during these dates')),
-          onChanged: _masjidLocationChanged && !_verified
+          onChanged: ReaderAnalyticsService.instance.change('worship_hub_screen.on_changed_7', _masjidLocationChanged && !_verified
               ? null
-              : (v) => setState(() => _masjidEnabled = v),
+              : (v) => setState(() => _masjidEnabled = v)),
         ),
         _reminderNotice(),
         FilledButton(
-          onPressed: _working
+          onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.run_7', _working
               ? null
               : () => _run(() async {
                   final place = _prayer.settings.location;
@@ -1006,7 +1020,7 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
                     'longitude': place.longitude,
                   });
                   _masjidLocationChanged = false;
-                }, reminders: true),
+                }, reminders: true)),
           child: Text(_s('Save Masjid timetable')),
         ),
       ],
@@ -1057,14 +1071,14 @@ class _OpeningBalanceDialogState extends State<_OpeningBalanceDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_10', () => Navigator.pop(context)),
         child: Text(widget.cancelLabel),
       ),
       FilledButton(
-        onPressed: () {
+        onPressed: ReaderAnalyticsService.instance.action('worship_hub_screen.on_pressed_11', () {
           final count = int.tryParse(_field.text);
           if (count != null) Navigator.pop(context, count);
-        },
+        }),
         child: Text(widget.saveLabel),
       ),
     ],

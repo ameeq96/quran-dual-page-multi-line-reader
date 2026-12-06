@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -76,9 +77,9 @@ class _ReaderReminderSettingsState extends State<ReaderReminderSettings> {
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               value: _service.supported && _service.enabled,
-              onChanged: _service.busy || !_service.supported
+              onChanged: ReaderAnalyticsService.instance.change('reader_reminder_settings.on_changed', _service.busy || !_service.supported
                   ? null
-                  : _service.setEnabled,
+                  : _service.setEnabled),
               title: Text(tr(context, 'Daily reminder')),
               subtitle: Text(
                 tr(context, 'A gentle daily reminder to read and revise.'),
@@ -92,9 +93,9 @@ class _ReaderReminderSettingsState extends State<ReaderReminderSettings> {
               children: [
                 Text(tr(context, time), style: theme.textTheme.titleMedium),
                 OutlinedButton.icon(
-                  onPressed: _service.busy || !_service.supported
+                  onPressed: ReaderAnalyticsService.instance.action('reader_reminder_settings.on_pressed', _service.busy || !_service.supported
                       ? null
-                      : _chooseTime,
+                      : _chooseTime),
                   icon: const Icon(Icons.schedule_rounded),
                   label: Text(tr(context, 'Change time')),
                 ),
@@ -153,7 +154,7 @@ class _ReaderReminderSettingsState extends State<ReaderReminderSettings> {
             ],
             if (_service.supported && error != null)
               TextButton.icon(
-                onPressed: _service.busy ? null : _service.refreshSchedule,
+                onPressed: ReaderAnalyticsService.instance.action('reader_reminder_settings.on_pressed_2', _service.busy ? null : _service.refreshSchedule),
                 icon: const Icon(Icons.refresh_rounded),
                 label: Text(tr(context, 'Check again')),
               ),

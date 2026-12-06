@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/reader_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="#FFFDF6">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:layout_width="36dp" android:layout_height="36dp" android:src="@mipmap/ic_launcher" android:contentDescription="@null" />
+        <TextView android:id="@+id/reader_widget_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:text="@string/reader_widget_title" android:textSize="17sp" android:textStyle="bold" android:textColor="#0C4E3F" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:id="@+id/reader_widget_chapter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textSize="16sp" android:textColor="#183C32" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/reader_widget_page" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#435C53" android:maxLines="1" android:ellipsize="end" />
+    <Button android:id="@+id/reader_widget_open" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginTop="6dp" android:text="@string/reader_widget_open" android:textAllCaps="false" android:textColor="#FFFFFF" android:backgroundTint="#0C4E3F" />
+</LinearLayout>

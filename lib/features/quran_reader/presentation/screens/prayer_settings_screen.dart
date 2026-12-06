@@ -1,3 +1,7 @@
+import '../../../../core/services/reader_voice_commands.dart';
+import '../widgets/reader_voice_assistant.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import '../../../../app/app_theme.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -13,23 +17,33 @@ import '../../../../core/prayer/prayer_models.dart';
 import '../../../../core/prayer/prayer_reminder_service.dart';
 
 class PrayerSettingsScreen extends StatefulWidget {
-  const PrayerSettingsScreen({super.key, required this.baseUrl});
+  const PrayerSettingsScreen({super.key, required this.baseUrl, this.requestLocation = false});
 
   final String baseUrl;
+  final bool requestLocation;
 
   @override
   State<PrayerSettingsScreen> createState() => _PrayerSettingsScreenState();
 }
 
-class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
+class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 3, vsync: this);
+  int _selectedTab = 0;
   final _service = PrayerReminderService.instance;
   Timer? _clock;
   double? _volumeDraft;
+  Future<bool> _voiceHandler(ReaderVoiceIntent intent) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true || _service.busy || intent.target != 'currentLocation') return false;
+    await _report(_service.useLocation()); return true;
+  }
 
   @override
   void initState() {
     super.initState();
-    unawaited(_service.initialize(baseUrl: widget.baseUrl));
+    ReaderVoiceCommands.registerReader(_voiceHandler);
+    unawaited(_service.initialize(baseUrl: widget.baseUrl).then((_) async {
+      if (mounted && widget.requestLocation && ModalRoute.of(context)?.isCurrent == true) await _report(_service.useLocation());
+    }));
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -37,6 +51,8 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
 
   @override
   void dispose() {
+    ReaderVoiceCommands.unregisterReader(_voiceHandler);
+    _tabs.dispose();
     _clock?.cancel();
     super.dispose();
   }
@@ -93,7 +109,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
+    return ReaderAnalyticsScreen(name: 'prayer_settings', child: AnimatedBuilder(
       animation: Listenable.merge([_service, ReaderLocalization.instance]),
       builder: (context, _) {
         final theme = Theme.of(context);
@@ -102,10 +118,14 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           child: Scaffold(
             appBar: AppBar(
               title: Text(_t('Namaz & Azan')),
+              bottom: TabBar(controller: _tabs, isScrollable: true,
+                onTap: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_tap', (index) => setState(() => _selectedTab = index)),
+                tabs: [Tab(text: tr(context, 'Times')), Tab(text: tr(context, 'Azan')), Tab(text: tr(context, 'More'))]),
               actions: [
+                const ReaderVoiceControlButton(),
                 IconButton(
                   tooltip: _t('Refresh'),
-                  onPressed: _service.busy ? null : _service.refresh,
+                  onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed', _service.busy ? null : _service.refresh),
                   icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
@@ -117,9 +137,10 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 840),
                       child: ListView(
+                        key: PageStorageKey('prayer-settings-$_selectedTab'),
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                         children: [
-                          _masterCard(theme),
+                          if (_selectedTab == 1) _masterCard(theme),
                           if (_service.busy || _service.backgroundBusy)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 8),
@@ -133,13 +154,16 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                             ),
                           if (_service.error != null)
                             _notice(_service.error!, error: true),
-                          _locationCard(),
-                          if (_service.settings.location != null)
+                          if (_selectedTab == 0 && _service.settings.location == null) _locationCard(),
+                          if (_selectedTab == 0 && _service.settings.location != null)
+                            ExpansionTile(key: const PageStorageKey('prayer-location-calculation'), title: Text(tr(context, 'Location & calculation')),
+                              leading: const Icon(Icons.location_on_outlined), children: [_locationCard()]),
+                          if (_selectedTab == 0 && _service.settings.location != null)
                             _timesCard(theme),
-                          _audioCard(),
-                          _customCard(),
-                          if (_service.isAndroid) _permissionsCard(),
-                          if (_service.isWeb) _backgroundCard(),
+                          if (_selectedTab == 1) _audioCard(),
+                          if (_selectedTab == 2) _customCard(),
+                          if (_selectedTab == 2 && _service.isAndroid) _permissionsCard(),
+                          if (_selectedTab == 2 && _service.isWeb) _backgroundCard(),
                         ],
                       ),
                     ),
@@ -147,7 +171,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           ),
         );
       },
-    );
+    ));
   }
 
   Widget _masterCard(ThemeData theme) {
@@ -188,7 +212,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
               'Choose your location, check the times, then turn reminders on.',
             ),
             style: theme.textTheme.bodyMedium?.copyWith(
-              height: 1.5,
+              height: AppTheme.scriptLineHeight(1.5),
               color: decor.onHero.withValues(alpha: .82),
             ),
           ),
@@ -216,7 +240,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
               ),
             ),
             value: settings.enabled,
-            onChanged: _service.busy || !_service.supported
+            onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed', _service.busy || !_service.supported
                 ? null
                 : (value) {
                     if (value && settings.location == null) {
@@ -224,7 +248,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                       return;
                     }
                     _report(_service.setEnabled(value));
-                  },
+                  }),
             ),
           ),
         ],
@@ -268,7 +292,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
       text,
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
-        height: 1.5,
+        height: AppTheme.scriptLineHeight(1.5),
       ),
     ),
   );
@@ -301,7 +325,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
   ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: DropdownButtonFormField<String>(
+      child: ReaderSearchableDropdown<String>(
         key: ValueKey('$label:$value'),
         initialValue: value,
         isExpanded: true,
@@ -313,11 +337,11 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
               child: Text(text(item), overflow: TextOverflow.ellipsis),
             ),
         ],
-        onChanged: _service.busy
+        onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_2', _service.busy
             ? null
             : (value) {
                 if (value != null) onChanged(value);
-              },
+              }),
       ),
     );
   }
@@ -333,7 +357,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           city.zone == place.zone,
     );
     return _section('Location & calculation', Icons.place_outlined, [
-      DropdownButtonFormField<int>(
+      ReaderSearchableDropdown<int>(
         key: ValueKey('city:${place?.label}:$index'),
         initialValue: index >= 0 ? index : (place == null ? null : -1),
         isExpanded: true,
@@ -350,7 +374,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           for (var i = 0; i < prayerCities.length; i++)
             DropdownMenuItem(value: i, child: Text(_t(prayerCities[i].label))),
         ],
-        onChanged: _service.busy
+        onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save', _service.busy
             ? null
             : (value) {
                 if (value != null && value >= 0) {
@@ -358,7 +382,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                     _service.settings.copyWith(location: prayerCities[value]),
                   );
                 }
-              },
+              }),
       ),
       const SizedBox(height: 12),
       Wrap(
@@ -366,14 +390,14 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         runSpacing: 6,
         children: [
           OutlinedButton.icon(
-            onPressed: _service.busy ? null : _manualLocation,
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_2', _service.busy ? null : _manualLocation),
             icon: const Icon(Icons.edit_location_alt_outlined),
             label: Text(_t('Manual location')),
           ),
           OutlinedButton.icon(
-            onPressed: _service.busy || !_service.supported
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_3', _service.busy || !_service.supported
                 ? null
-                : () => _report(_service.useLocation()),
+                : () => _report(_service.useLocation())),
             icon: const Icon(Icons.my_location_rounded),
             label: Text(_t('Use current location')),
           ),
@@ -522,9 +546,9 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
               const SizedBox(width: 6),
               Switch.adaptive(
                 value: rule.enabled,
-                onChanged: _service.busy
+                onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_rule', _service.busy
                     ? null
-                    : (value) => _saveRule(id, rule.copyWith(enabled: value)),
+                    : (value) => _saveRule(id, rule.copyWith(enabled: value))),
               ),
             ],
           ),
@@ -556,7 +580,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           Row(
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
+                child: ReaderSearchableDropdown<String>(
                   key: ValueKey('${id.name}:${rule.sound}'),
                   initialValue: rule.sound,
                   isExpanded: true,
@@ -571,17 +595,17 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                         child: Text(_soundLabel(context, sound)),
                       ),
                   ],
-                  onChanged: _service.busy
+                  onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_rule_2', _service.busy
                       ? null
                       : (value) {
                           if (value != null)
                             _saveRule(id, rule.copyWith(sound: value));
-                        },
+                        }),
                 ),
               ),
               const SizedBox(width: 10),
               TextButton.icon(
-                onPressed: _service.busy ? null : () => _editPrayer(id),
+                onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_4', _service.busy ? null : () => _editPrayer(id)),
                 icon: const Icon(Icons.tune_rounded, size: 18),
                 label: Text(_t('Edit')),
               ),
@@ -654,36 +678,38 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
       ),
       Slider(
         value: _volumeDraft ?? settings.volume,
-        divisions: 20,
+        min: 0,
+        max: 1,
+        divisions: 100,
         label: '${((_volumeDraft ?? settings.volume) * 100).round()}%',
-        onChanged: _service.busy
+        onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_3', _service.busy
             ? null
-            : (value) => setState(() => _volumeDraft = value),
-        onChangeEnd: _service.busy
+            : (value) => setState(() => _volumeDraft = value)),
+        onChangeEnd: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_2', _service.busy
             ? null
             : (value) async {
                 await _save(_service.settings.copyWith(volume: value));
                 if (mounted) setState(() => _volumeDraft = null);
-              },
+              }),
       ),
       if (_service.isAndroid) ...[
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: Text(_t('Respect silent mode')),
           value: settings.respectSilent,
-          onChanged: _service.busy
+          onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_3', _service.busy
               ? null
               : (value) =>
-                    _save(_service.settings.copyWith(respectSilent: value)),
+                    _save(_service.settings.copyWith(respectSilent: value))),
         ),
         _note(_t('Silent mode and Do Not Disturb may silence alerts.')),
       ],
       if (_service.isWeb) ...[
         if (!_service.audioEnabled)
           FilledButton.icon(
-            onPressed: _service.busy
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_5', _service.busy
                 ? null
-                : () => _report(_service.enableAudio()),
+                : () => _report(_service.enableAudio())),
             icon: const Icon(Icons.volume_up_rounded),
             label: Text(_t('Enable Azan audio')),
           )
@@ -696,9 +722,9 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         ),
         if (!_service.notificationsAllowed)
           OutlinedButton.icon(
-            onPressed: _service.busy
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_6', _service.busy
                 ? null
-                : () => _report(_service.requestNotifications()),
+                : () => _report(_service.requestNotifications())),
             icon: const Icon(Icons.notifications_outlined),
             label: Text(_t('Allow notifications')),
           ),
@@ -711,29 +737,29 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         runSpacing: 6,
         children: [
           OutlinedButton.icon(
-            onPressed: _service.busy || !_service.supported
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_7', _service.busy || !_service.supported
                 ? null
-                : () => _report(_service.preview()),
+                : () => _report(_service.preview())),
             icon: const Icon(Icons.play_arrow_rounded),
             label: Text(_t('General Azan')),
           ),
           OutlinedButton.icon(
-            onPressed: _service.busy || !_service.supported
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_8', _service.busy || !_service.supported
                 ? null
-                : () => _report(_service.preview(fajr: true)),
+                : () => _report(_service.preview(fajr: true))),
             icon: const Icon(Icons.play_arrow_rounded),
             label: Text(_t('Fajr Azan')),
           ),
           if (_service.playing)
             FilledButton.tonalIcon(
-              onPressed: _service.stop,
+              onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_9', _service.stop),
               icon: const Icon(Icons.stop_rounded),
               label: Text(_t('Stop')),
             ),
         ],
       ),
       TextButton.icon(
-        onPressed: _credits,
+        onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_10', _credits),
         icon: const Icon(Icons.info_outline_rounded, size: 18),
         label: Text(_t('Recording credits')),
       ),
@@ -774,9 +800,9 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                   ),
                   Switch.adaptive(
                     value: item.enabled,
-                    onChanged: _service.busy
+                    onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_custom', _service.busy
                         ? null
-                        : (value) => _saveCustom(item.copyWith(enabled: value)),
+                        : (value) => _saveCustom(item.copyWith(enabled: value))),
                   ),
                 ],
               ),
@@ -788,12 +814,12 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
                   Expanded(child: _note(_daysLabel(context, item.weekdays))),
                   IconButton(
                     tooltip: _t('Edit'),
-                    onPressed: _service.busy ? null : () => _editCustom(item),
+                    onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_11', _service.busy ? null : () => _editCustom(item)),
                     icon: const Icon(Icons.edit_outlined),
                   ),
                   IconButton(
                     tooltip: _t('Delete'),
-                    onPressed: _service.busy ? null : () => _deleteCustom(item),
+                    onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.delete_custom', _service.busy ? null : () => _deleteCustom(item)),
                     icon: const Icon(Icons.delete_outline_rounded),
                   ),
                 ],
@@ -802,9 +828,9 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           ),
         ),
       OutlinedButton.icon(
-        onPressed: _service.busy || reminders.length >= 10
+        onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_12', _service.busy || reminders.length >= 10
             ? null
-            : () => _editCustom(null),
+            : () => _editCustom(null)),
         icon: const Icon(Icons.add_rounded),
         label: Text('${_t('Add reminder')} (${reminders.length}/10)'),
       ),
@@ -844,11 +870,11 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_13', () => Navigator.pop(context, false)),
             child: Text(_t('Cancel')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_14', () => Navigator.pop(context, true)),
             child: Text(_t('Delete')),
           ),
         ],
@@ -883,20 +909,20 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         children: [
           if (!_service.notificationsAllowed)
             OutlinedButton(
-              onPressed: _service.busy
+              onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_15', _service.busy
                   ? null
-                  : () => _report(_service.requestNotifications()),
+                  : () => _report(_service.requestNotifications())),
               child: Text(_t('Allow notifications')),
             ),
           if (!_service.exactAlarmAllowed)
             OutlinedButton(
-              onPressed: _service.busy
+              onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_16', _service.busy
                   ? null
-                  : () => _report(_service.requestExactAlarm()),
+                  : () => _report(_service.requestExactAlarm())),
               child: Text(_t('Allow exact alarms')),
             ),
           TextButton(
-            onPressed: _service.busy ? null : _service.refresh,
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_17', _service.busy ? null : _service.refresh),
             child: Text(_t('Check permissions')),
           ),
         ],
@@ -937,13 +963,13 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         title: Text(_t('Optional background notifications')),
         value: _service.backgroundEnabled,
         onChanged:
-            _service.busy ||
+            ReaderAnalyticsService.instance.change('prayer_settings_screen.toggle_background', _service.busy ||
                 _service.backgroundBusy ||
                 (!_service.backgroundEnabled &&
                     (!_service.backgroundSupported ||
                         !_service.backgroundConfigured))
             ? null
-            : _toggleBackground,
+            : _toggleBackground),
       ),
       _note(
         _t(
@@ -996,11 +1022,11 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_18', () => Navigator.pop(context, false)),
             child: Text(_t('Cancel')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_19', () => Navigator.pop(context, true)),
             child: Text(_t('Allow background notifications')),
           ),
         ],
@@ -1040,7 +1066,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_20', () => Navigator.pop(context)),
               child: Text(_t('Close')),
             ),
           ],
@@ -1176,11 +1202,11 @@ class _LocationDialogState extends State<_LocationDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_21', () => Navigator.pop(context)),
           child: Text(t('Cancel')),
         ),
         FilledButton(
-          onPressed: () {
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_22', () {
             if (!_form.currentState!.validate()) return;
             Navigator.pop(
               context,
@@ -1191,7 +1217,7 @@ class _LocationDialogState extends State<_LocationDialog> {
                 zone: _zone.text.trim(),
               ),
             );
-          },
+          }),
           child: Text(t('Save')),
         ),
       ],
@@ -1263,7 +1289,7 @@ class _PrayerRuleDialogState extends State<_PrayerRuleDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DropdownButtonFormField<bool>(
+            ReaderSearchableDropdown<bool>(
               initialValue: _manual,
               isExpanded: true,
               decoration: InputDecoration(labelText: t('Time source')),
@@ -1271,14 +1297,14 @@ class _PrayerRuleDialogState extends State<_PrayerRuleDialog> {
                 DropdownMenuItem(value: false, child: Text(t('Automatic'))),
                 DropdownMenuItem(value: true, child: Text(t('Manual'))),
               ],
-              onChanged: (value) {
+              onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_4', (value) {
                 if (value != null) setState(() => _manual = value);
-              },
+              }),
             ),
             if (_manual) ...[
               const SizedBox(height: 14),
               OutlinedButton.icon(
-                onPressed: () => _pick(false),
+                onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_23', () => _pick(false)),
                 icon: const Icon(Icons.schedule_rounded),
                 label: Text(
                   '${t('Prayer time')}: ${_clockLabel(context, _minutes)}',
@@ -1303,17 +1329,17 @@ class _PrayerRuleDialogState extends State<_PrayerRuleDialog> {
               max: 60,
               divisions: 120,
               label: '$_offset',
-              onChanged: (value) => setState(() => _offset = value.round()),
+              onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_5', (value) => setState(() => _offset = value.round())),
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: Text(t('Jamaat reminder')),
               value: _jamaat,
-              onChanged: (value) => setState(() => _jamaat = value),
+              onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_6', (value) => setState(() => _jamaat = value)),
             ),
             if (_jamaat)
               OutlinedButton.icon(
-                onPressed: () => _pick(true),
+                onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_24', () => _pick(true)),
                 icon: const Icon(Icons.schedule_rounded),
                 label: Text(
                   '${t('Jamaat time')}: ${_clockLabel(context, _jamaatMinutes)}',
@@ -1326,18 +1352,18 @@ class _PrayerRuleDialogState extends State<_PrayerRuleDialog> {
               ),
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(height: 1.5),
+              ).textTheme.bodySmall?.copyWith(height: AppTheme.scriptLineHeight(1.5)),
             ),
           ],
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_25', () => Navigator.pop(context)),
           child: Text(t('Cancel')),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_26', () => Navigator.pop(
             context,
             widget.initial.copyWith(
               offsetMinutes: _offset,
@@ -1346,7 +1372,7 @@ class _PrayerRuleDialogState extends State<_PrayerRuleDialog> {
               jamaatMinutes: _jamaat ? _jamaatMinutes : null,
               clearJamaat: !_jamaat,
             ),
-          ),
+          )),
           child: Text(t('Save')),
         ),
       ],
@@ -1411,7 +1437,7 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: _pick,
+                onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_27', _pick),
                 icon: const Icon(Icons.schedule_rounded),
                 label: Text(
                   '${t('Reminder time')}: ${_clockLabel(context, _minutes)}',
@@ -1431,14 +1457,14 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
                     FilterChip(
                       label: Text(t(_weekdayKeys[day - 1])),
                       selected: _days.contains(day),
-                      onSelected: (selected) => setState(() {
+                      onSelected: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_selected', (selected) => setState(() {
                         if (selected) {
                           _days.add(day);
                         } else {
                           _days.remove(day);
                         }
                         _dayError = _days.isEmpty;
-                      }),
+                      })),
                     ),
                 ],
               ),
@@ -1448,7 +1474,7 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               const SizedBox(height: 18),
-              DropdownButtonFormField<String>(
+              ReaderSearchableDropdown<String>(
                 initialValue: _sound,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: t('Sound')),
@@ -1459,9 +1485,9 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
                       child: Text(_soundLabel(context, sound)),
                     ),
                 ],
-                onChanged: (value) {
+                onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.on_changed_7', (value) {
                   if (value != null) setState(() => _sound = value);
-                },
+                }),
               ),
             ],
           ),
@@ -1469,11 +1495,11 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_28', () => Navigator.pop(context)),
           child: Text(t('Cancel')),
         ),
         FilledButton(
-          onPressed: () {
+          onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_29', () {
             final valid = _form.currentState!.validate();
             setState(() => _dayError = _days.isEmpty);
             if (!valid || _days.isEmpty) return;
@@ -1488,7 +1514,7 @@ class _CustomReminderDialogState extends State<_CustomReminderDialog> {
                 sound: _sound,
               ),
             );
-          },
+          }),
           child: Text(t('Save')),
         ),
       ],

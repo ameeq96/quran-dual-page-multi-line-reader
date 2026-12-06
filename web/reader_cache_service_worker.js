@@ -1,20 +1,29 @@
+// Multilingual voice runtime release: 2026-12-06.
 'use strict';
+// First-reading startup and language onboarding release: 2026-11-29.
+// Daily reading tools and local backup release: 2026-11-24.
+// Local CanvasKit offline startup release: 2026-11-24.
+// AdSense script verification release: 2026-11-22.
+// Website help and privacy navigation release: 2026-11-22.
 
 const workerUrl = new URL(self.location.href);
 const baseUrl = new URL(self.registration.scope);
 const version = workerUrl.searchParams.get('v');
-const renderer = workerUrl.searchParams.get('renderer') === 'chromium'
-  ? 'canvaskit/chromium/' : 'canvaskit/';
+const rendererName = workerUrl.searchParams.get('renderer');
+const renderer = rendererName === 'chromium' ? 'canvaskit/chromium/' : 'canvaskit/';
 const shellPrefix = 'quran-reader-shell-v17-';
 const shellCacheName = `${shellPrefix}${version}-${renderer.includes('chromium') ? 'chromium' : 'full'}`;
 const pageCacheName = 'quran-reader-scans-v1';
 const indexUrl = new URL('index.html', baseUrl).href;
+// The page names the CanvasKit build this browser loaded; only that one is saved up front.
+// Without a recognised name both builds are saved, as before.
+const canvasKitFiles = [
+  ...(rendererName === 'chromium' ? [] : ['canvaskit/canvaskit.js', 'canvaskit/canvaskit.wasm']),
+  ...(rendererName === 'full' ? [] : ['canvaskit/chromium/canvaskit.js', 'canvaskit/chromium/canvaskit.wasm'])
+];
 const shellFiles = [
   'main.dart.js',
-  'canvaskit/canvaskit.js',
-  'canvaskit/canvaskit.wasm',
-  'canvaskit/chromium/canvaskit.js',
-  'canvaskit/chromium/canvaskit.wasm',
+  ...canvasKitFiles,
   'manifest.json',
   'favicon.png',
   'icons/Icon-192.png',
@@ -62,7 +71,7 @@ function isCacheableResponse(response) {
 
 function surahPageUrl(url) {
   const path = relativePath(url);
-  if (path === null || !/^surah\/[a-z0-9-]+\/(?:index\.html)?$/.test(path)) return null;
+  if (path === null || !/^surah\/(?:[a-z0-9-]+\/)?(?:index\.html)?$/.test(path)) return null;
   return new URL(path.replace(/index\.html$/, ''), baseUrl).href;
 }
 
@@ -169,9 +178,11 @@ async function loadBundledAssetUrls() {
   const locations = [...(await sitemap.text()).matchAll(/<loc>\s*([^<]+)\s*<\/loc>/g)]
     .map((match) => new URL(match[1].trim()));
   const surahUrls = locations.filter((url) => surahPageUrl(url) === url.href);
-  if (locations.length !== 115 || surahUrls.length !== 114 ||
+  // The sitemap lists the reader, Surah directory, 114 Surahs and six website information pages.
+  if (locations.length !== 122 || surahUrls.length !== 115 ||
       locations.filter((url) => url.href === baseUrl.href).length !== 1 ||
-      new Set(surahUrls.map((url) => url.href)).size !== 114) {
+      surahUrls.filter((url) => url.href === new URL('surah/', baseUrl).href).length !== 1 ||
+      new Set(surahUrls.map((url) => url.href)).size !== 115) {
     throw new Error('Invalid Surah sitemap contents.');
   }
   bundledAssetUrls = [...assetUrls, ...surahUrls.map((url) => url.href)];
@@ -248,7 +259,7 @@ async function activateLegacyReaderCache() {
     };
     const timeout = setTimeout(() => finish(false), 2000);
     channel.port1.onmessage = (event) => finish(
-      event.data?.fullQuran === true && event.data?.readerLearningPortal !== true);
+      event.data?.fullQuran === true && event.data?.websiteHelpPages !== true);
     channel.port1.onmessageerror = () => finish(false);
     try {
       active.postMessage({ type: 'READER_OFFLINE_CAPABILITIES' }, [channel.port2]);
@@ -262,6 +273,7 @@ async function activateLegacyReaderCache() {
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     if (!version || !/^[0-9]+$/.test(version)) throw new Error('Missing reader cache version.');
+    const hadShellCache = await caches.has(shellCacheName);
     const cache = await caches.open(shellCacheName);
     try {
       const index = await fetch(new Request(indexUrl, { cache: 'no-cache' }));
@@ -283,7 +295,7 @@ self.addEventListener('install', (event) => {
       }
       await activateLegacyReaderCache();
     } catch (error) {
-      await caches.delete(shellCacheName);
+      if (!hadShellCache) await caches.delete(shellCacheName);
       throw error;
     }
   })());
@@ -328,8 +340,13 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    // Sent by a freshly loaded page, before the app starts, when this update is installed and waiting.
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   if (event.data?.type === 'READER_OFFLINE_CAPABILITIES') {
-    event.ports?.[0]?.postMessage({ fullQuran: true, flutterHome: true, seoPages: true, onPageSeo: true, prayerReminders: true, integratedInfo: true, inAppSurahs: true, worshipTools: true, worshipDialogFix: true, worshipCardStyle: true, properAzan: true, freshAzanAudio: true, qiblaKaabaMarker: true, fixedQiblaTarget: true, qiblaSessionResume: true, magneticNorthNotice: true, readerLearningPortal: true });
+    event.ports?.[0]?.postMessage({ fullQuran: true, flutterHome: true, seoPages: true, onPageSeo: true, prayerReminders: true, integratedInfo: true, inAppSurahs: true, worshipTools: true, worshipDialogFix: true, worshipCardStyle: true, properAzan: true, freshAzanAudio: true, qiblaKaabaMarker: true, fixedQiblaTarget: true, qiblaSessionResume: true, magneticNorthNotice: true, readerLearningPortal: true, websiteHelpPages: true });
     return;
   }
   if (event.data?.type === 'CACHE_FULL_QURAN_BATCH') {
@@ -356,3 +373,4 @@ self.addEventListener('message', (event) => {
     }
   })());
 });
+// UI redesign release: 20261120.

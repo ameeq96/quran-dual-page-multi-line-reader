@@ -261,7 +261,7 @@ class QuranResumableDownloadService {
         _report(received, total, onProgress);
       }
       cancelToken?.throwIfCancellationRequested();
-      return store.readBytes(List.generate(chunks, (index) => '${prefix}chunk:$index'));
+      return await store.readBytes(List.generate(chunks, (index) => '${prefix}chunk:$index'));
     } catch (_) {
       if (cancelToken?.isCancelled == true && !isPaused(cancelToken)) {
         await store.removePrefix(prefix);

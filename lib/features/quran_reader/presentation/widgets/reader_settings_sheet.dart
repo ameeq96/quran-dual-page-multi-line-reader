@@ -1,10 +1,16 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import 'dart:async';
+
 import '../../../../app/app_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
+import '../../../../core/services/reader_review_service.dart';
+import '../../../../core/services/reader_volume_navigation.dart';
+import '../../../../core/services/reader_home_widget_service.dart';
 
 import '../../domain/models/reader_settings.dart';
-import 'app_motion.dart';
 import 'app_page_header.dart';
 
 class ReaderSettingsSheet extends StatefulWidget {
@@ -13,6 +19,8 @@ class ReaderSettingsSheet extends StatefulWidget {
     required this.settings,
     required this.availableImageEditions,
     this.showHandle = true,
+    this.generalExtras,
+    this.brightnessPreview,
     required this.onSelectMushafEdition,
     this.onTogglePreferImageMode,
     required this.onToggleFullscreen,
@@ -34,6 +42,8 @@ class ReaderSettingsSheet extends StatefulWidget {
   final ReaderSettings settings;
   final List<MushafEdition> availableImageEditions;
   final bool showHandle;
+  final Widget? generalExtras;
+  final Widget? brightnessPreview;
   final ValueChanged<MushafEdition> onSelectMushafEdition;
   final ValueChanged<bool>? onTogglePreferImageMode;
   final ValueChanged<bool> onToggleFullscreen;
@@ -57,11 +67,15 @@ class ReaderSettingsSheet extends StatefulWidget {
 
 class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late final ScrollController _scrollController;
+  int _section = 0;
 
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+    if (ReaderVolumeNavigation.supported) {
+      unawaited(ReaderVolumeNavigation.load().catchError((Object _) {}));
+    }
   }
 
   @override
@@ -70,309 +84,149 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     super.dispose();
   }
 
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final settings = widget.settings;
-    final availableImageEditions = widget.availableImageEditions;
-    final selectedEdition =
-        availableImageEditions.contains(settings.mushafEdition)
-            ? settings.mushafEdition
-            : (availableImageEditions.isNotEmpty
-                ? availableImageEditions.first
-                : settings.mushafEdition);
-
-    return SafeArea(
-      top: false,
-      child: PrimaryScrollController.none(
-        child: ListView(
-          controller: _scrollController,
-          primary: false,
-          padding: EdgeInsets.fromLTRB(
-            MediaQuery.sizeOf(context).width < 420 ? 16 : 24,
-            18,
-            MediaQuery.sizeOf(context).width < 420 ? 16 : 24,
-            32,
-          ),
-          children: [
-            Center(
-              child: widget.showHandle
-                  ? Container(
-                      width: 54,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: theme.dividerColor.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            SizedBox(height: widget.showHandle ? 20 : 0),
-            AppPageHeader(
-              eyebrow: tr(context, 'YOUR MUSHAF'),
-              title: tr(context, 'Reader settings'),
-              subtitle: tr(context, 'Make room for your way of reading.'),
-              icon: Icons.tune_rounded,
-              compact: widget.showHandle,
-              backTooltip: tr(context, 'Back'),
-              onBack: widget.showHandle
-                  ? null
-                  : () => Navigator.of(context).maybePop(),
-            ),
-            const SizedBox(height: 20),
-            const AppStagger(index: 0, child: _InterfaceLanguageSetting()),
-            const SizedBox(height: 26),
-            AppStagger(
-              index: 1,
-              child: _SectionLabel(
-                icon: Icons.auto_awesome_rounded,
-                label: tr(context, 'Reading surface'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            AppStagger(index: 2, child: _SettingsCard(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tr(context, 'Mushaf edition'),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          tr(context, 'Choose your original Mushaf images. Online editions need internet; download packs for offline reading.'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            height: 1.34,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (availableImageEditions.isNotEmpty)
-                          _ChoiceBlock<MushafEdition>(
-                            values: availableImageEditions,
-                            selected: selectedEdition,
-                            labelBuilder: (edition) => edition.label,
-                            colorBuilder: _mushafEditionColor,
-                            onSelected: widget.onSelectMushafEdition,
-                          )
-                        else
-                          Text(
-                            tr(context, 'No Mushaf images are available right now.'),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.light_mode_rounded,
-                    title: tr(context, 'Custom brightness'),
-                    subtitle:
-                        tr(context, 'Tune the page surface without changing device brightness.'),
-                    value: settings.customBrightnessEnabled,
-                    onChanged: widget.onToggleCustomBrightness,
-                  ),
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 180),
-                    crossFadeState: settings.customBrightnessEnabled
-                        ? CrossFadeState.showFirst
-                        : CrossFadeState.showSecond,
-                    firstChild: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-                      child: _SliderBlock(
-                        label:
-                            tr(context, 'Adjust page brightness ${(settings.pageBrightness * 100).round()}%'),
-                        value: settings.pageBrightness,
-                        min: 0.7,
-                        max: 1.25,
-                        onChanged: widget.onBrightnessChanged,
-                      ),
-                    ),
-                    secondChild: const SizedBox.shrink(),
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.dark_mode_rounded,
-                    title: tr(context, 'App dark mode'),
-                    subtitle: tr(context, 'Use dark surfaces for menus and app screens.'),
-                    value: settings.nightMode,
-                    onChanged: widget.onToggleNightMode,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.auto_stories_outlined,
-                    title: tr(context, 'Quran page dark mode'),
-                    subtitle:
-                        tr(context, 'Keep the Mushaf page dark or light independently.'),
-                    value: settings.pageNightMode,
-                    onChanged: widget.onTogglePageNightMode,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.palette_outlined,
-                    title: tr(context, 'Page preset'),
-                    subtitle: tr(context, 'Apply a curated page tone to the spread.'),
-                    value: settings.pagePresetEnabled,
-                    onChanged: widget.onTogglePagePreset,
-                  ),
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 180),
-                    crossFadeState: settings.pagePresetEnabled
-                        ? CrossFadeState.showFirst
-                        : CrossFadeState.showSecond,
-                    firstChild: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-                      child: _ChoiceBlock<PagePreset>(
-                        values: PagePreset.values,
-                        selected: settings.pagePreset,
-                        labelBuilder: (preset) => preset.label,
-                        colorBuilder: _pagePresetColor,
-                        onSelected: widget.onSelectPagePreset,
-                      ),
-                    ),
-                    secondChild: const SizedBox.shrink(),
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.layers_rounded,
-                    title: tr(context, 'Page overlay'),
-                    subtitle: tr(context, 'Add a soft tonal wash over each page.'),
-                    value: settings.pageOverlayEnabled,
-                    onChanged: widget.onTogglePageOverlay,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.auto_awesome_rounded,
-                    title: tr(context, 'Page reflection'),
-                    subtitle:
-                        tr(context, 'Keep the subtle top sheen that makes the spread feel polished.'),
-                    value: settings.pageReflectionEnabled,
-                    onChanged: widget.onTogglePageReflection,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.visibility_off_outlined,
-                    title: tr(context, 'Hifz focus mode'),
-                    subtitle:
-                        tr(context, 'Show a draggable conceal plate on the Mushaf page. Tap any line to snap the plate there, or drag it line by line.'),
-                    value: settings.hifzFocusMode,
-                    onChanged: widget.onToggleHifzFocusMode,
-                  ),
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 180),
-                    crossFadeState: settings.hifzFocusMode
-                        ? CrossFadeState.showFirst
-                        : CrossFadeState.showSecond,
-                    firstChild: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-                      child: Column(
-                        children: [
-                          _SliderBlock(
-                            label:
-                                tr(context, 'Conceal plate size ${(settings.hifzMaskHeightFactor * 100).round()}%'),
-                            value: settings.hifzMaskHeightFactor,
-                            min: 0.18,
-                            max: 0.7,
-                            divisions: 13,
-                            onChanged: widget.onHifzMaskHeightFactorChanged,
-                          ),
-                          const SizedBox(height: 8),
-                          _InlineSwitchTile(
-                            icon: Icons.pan_tool_alt_outlined,
-                            title: tr(context, 'Reveal on hold'),
-                            subtitle:
-                                tr(context, 'Press and hold the page to temporarily reveal the concealed text.'),
-                            value: settings.hifzRevealOnHold,
-                            onChanged: widget.onToggleHifzRevealOnHold,
-                          ),
-                        ],
-                      ),
-                    ),
-                    secondChild: const SizedBox.shrink(),
-                  ),
-                ],
-              ),
-            )),
-            const SizedBox(height: 28),
-            _SectionLabel(
-              icon: Icons.tune_rounded,
-              label: tr(context, 'Reader behavior'),
-            ),
-            const SizedBox(height: 10),
-            _SettingsCard(
-              child: Column(
-                children: [
-                  _SwitchRow(
-                    icon: Icons.fullscreen_rounded,
-                    title: tr(context, 'Fullscreen reading'),
-                    subtitle:
-                        tr(context, 'Hide extra chrome and give the Mushaf more room.'),
-                    value: settings.fullscreenReading,
-                    onChanged: widget.onToggleFullscreen,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.pin_outlined,
-                    title: tr(context, 'Show page numbers'),
-                    subtitle:
-                        tr(context, 'Keep page markers visible beside your Mushaf images.'),
-                    value: settings.showPageNumbers,
-                    onChanged: widget.onTogglePageNumbers,
-                  ),
-                  const Divider(height: 1),
-                  _SwitchRow(
-                    icon: Icons.memory_rounded,
-                    title: tr(context, 'Low memory mode'),
-                    subtitle:
-                        tr(context, 'Reduce image preloading for lighter devices and long sessions.'),
-                    value: settings.lowMemoryMode,
-                    onChanged: widget.onToggleLowMemoryMode,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.secondaryContainer
-                    .withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: theme.dividerColor.withValues(alpha: 0.46),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      color: theme.colorScheme.secondary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        tr(context, 'Your changes are applied as you read. Use Search to jump to a Surah or Juz.'),
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+    final editions = widget.availableImageEditions;
+    final selectedEdition = editions.contains(settings.mushafEdition)
+        ? settings.mushafEdition : (editions.isEmpty ? settings.mushafEdition : editions.first);
+    Widget card(List<Widget> children) => Padding(padding: const EdgeInsets.only(bottom: 16),
+      child: _SettingsCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)));
+    Widget heading(String title, IconData icon) => Padding(padding: const EdgeInsets.all(16),
+      child: _SectionLabel(icon: icon, label: tr(context, title)));
+    final general = <Widget>[
+      const _InterfaceLanguageSetting(),
+      const SizedBox(height: 16),
+      card([_SwitchRow(icon: Icons.dark_mode_outlined, title: tr(context, 'App dark mode'),
+        subtitle: tr(context, 'Use a light or dark appearance for menus.'),
+        value: settings.nightMode, onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed', widget.onToggleNightMode)!)]),
+      if (widget.generalExtras != null) widget.generalExtras!,
+      if (ReaderHomeWidgetService.supported) card([ListTile(
+        minVerticalPadding: 16, leading: const Icon(Icons.widgets_outlined),
+        title: Text(tr(context, 'Reading widget')),
+        subtitle: Text(tr(context, 'Add Continue Reading to your home screen.')),
+        trailing: const Icon(Icons.add_to_home_screen_outlined),
+        onTap: ReaderAnalyticsService.instance.action('reader_settings_sheet.on_tap', () async {
+          final requested = await ReaderHomeWidgetService.pin();
+          if (!requested && context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(tr(context, 'Add the Quran Pak 16 Line: Dual Page widget from your home-screen widget picker.'))));
+        }),
+      )]),
+      if (ReaderReviewService.canOpenStore) card([ListTile(
+        minVerticalPadding: 16, leading: const Icon(Icons.star_outline_rounded),
+        title: Text(ReaderMessages.of(context).rateOnGooglePlay), trailing: const Icon(Icons.open_in_new_rounded),
+        onTap: ReaderAnalyticsService.instance.action('reader_settings_sheet.on_tap_2', () async {
+          final opened = await ReaderReviewService.openStoreListing();
+          if (!opened && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(tr(context, 'Unable to open Google Play.'))));
+          }
+        }),
+      )]),
+    ];
+    final reading = <Widget>[
+      card([heading('Quran edition', Icons.menu_book_outlined),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr(context, 'Choose the number of lines you prefer on each page.')),
+            const SizedBox(height: 16),
+            if (editions.isEmpty) Text(tr(context, 'No Mushaf images are available right now.'))
+            else _ChoiceBlock<MushafEdition>(values: editions, selected: selectedEdition,
+              labelBuilder: (edition) => edition.label, colorBuilder: _mushafEditionColor,
+              onSelected: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_selected', widget.onSelectMushafEdition)!),
           ],
+        )),
+      ]),
+      card([
+        _SwitchRow(icon: Icons.fullscreen, title: tr(context, 'Fullscreen reading'),
+          subtitle: tr(context, 'Give the Quran page more space.'), value: settings.fullscreenReading,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_2', widget.onToggleFullscreen)!),
+        _SwitchRow(icon: Icons.pin_outlined, title: tr(context, 'Page numbers'),
+          subtitle: tr(context, 'Show page numbers while reading.'), value: settings.showPageNumbers,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_3', widget.onTogglePageNumbers)!),
+        _SwitchRow(icon: Icons.auto_stories_outlined, title: tr(context, 'Quran page dark mode'),
+          subtitle: tr(context, 'Choose dark or light Quran pages.'), value: settings.pageNightMode,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_4', widget.onTogglePageNightMode)!),
+        _SwitchRow(icon: Icons.light_mode_outlined, title: tr(context, 'Custom brightness'),
+          subtitle: tr(context, 'Adjust the page brightness inside the app.'), value: settings.customBrightnessEnabled,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_5', widget.onToggleCustomBrightness)!),
+        if (settings.customBrightnessEnabled) Padding(padding: const EdgeInsets.all(16), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.brightnessPreview != null) ...[
+              widget.brightnessPreview!,
+              const SizedBox(height: 16),
+            ],
+            _SliderBlock(
+              label: '${tr(context, 'Page brightness')} · ${(settings.pageBrightness * 100).round()}%',
+              value: settings.pageBrightness, min: 0.7, max: 1.25,
+              onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_6', widget.onBrightnessChanged)!),
+          ],
+        )),
+      ]),
+      if (ReaderVolumeNavigation.supported) card([ValueListenableBuilder<bool>(
+        valueListenable: ReaderVolumeNavigation.enabled,
+        builder: (context, enabled, _) => SwitchListTile.adaptive(
+          title: Text(tr(context, 'Volume buttons turn pages')),
+          subtitle: Text(tr(context, 'Volume down: next page. Volume up: previous page. Audio keeps normal volume controls.')),
+          value: enabled, onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_7', (value) async {
+            try { await ReaderVolumeNavigation.setEnabled(value); }
+            catch (_) { if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(tr(context, 'Unable to save settings.'))));
+            } }
+          }),
         ),
-      ),
-    );
+      )]),
+    ];
+    final advanced = <Widget>[
+      Text(tr(context, 'Optional controls. You can leave these as they are.'), style: Theme.of(context).textTheme.bodyMedium),
+      const SizedBox(height: 16),
+      card([
+        _SwitchRow(icon: Icons.visibility_off_outlined, title: tr(context, 'Hifz focus mode'),
+          subtitle: tr(context, 'Hide part of the page while you practise.'), value: settings.hifzFocusMode,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_8', widget.onToggleHifzFocusMode)!),
+        if (settings.hifzFocusMode) Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+          _SliderBlock(label: tr(context, 'Hidden area size'), value: settings.hifzMaskHeightFactor,
+            min: 0.18, max: 0.7, divisions: 13, onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_9', widget.onHifzMaskHeightFactorChanged)!),
+          _InlineSwitchTile(icon: Icons.pan_tool_alt_outlined, title: tr(context, 'Reveal on hold'),
+            subtitle: tr(context, 'Hold the page to see the hidden text.'), value: settings.hifzRevealOnHold,
+            onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_10', widget.onToggleHifzRevealOnHold)!),
+        ])),
+      ]),
+      card([
+        _SwitchRow(icon: Icons.palette_outlined, title: tr(context, 'Page colour'),
+          subtitle: tr(context, 'Choose a background tone for Quran pages.'), value: settings.pagePresetEnabled,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_11', widget.onTogglePagePreset)!),
+        if (settings.pagePresetEnabled) Padding(padding: const EdgeInsets.all(16), child: _ChoiceBlock<PagePreset>(
+          values: PagePreset.values, selected: settings.pagePreset, labelBuilder: (preset) => preset.label,
+          colorBuilder: _pagePresetColor, onSelected: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_selected_2', widget.onSelectPagePreset)!)),
+        _SwitchRow(icon: Icons.layers_outlined, title: tr(context, 'Page overlay'),
+          subtitle: tr(context, 'Add a soft tint to the page.'), value: settings.pageOverlayEnabled,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_12', widget.onTogglePageOverlay)!),
+        _SwitchRow(icon: Icons.auto_awesome_outlined, title: tr(context, 'Page reflection'),
+          subtitle: tr(context, 'Show a gentle highlight on the page.'), value: settings.pageReflectionEnabled,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_13', widget.onTogglePageReflection)!),
+        _SwitchRow(icon: Icons.memory_outlined, title: tr(context, 'Use less memory'),
+          subtitle: tr(context, 'Helpful if your device feels slow.'), value: settings.lowMemoryMode,
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_14', widget.onToggleLowMemoryMode)!),
+      ]),
+    ];
+    return SafeArea(top: false, child: DefaultTabController(length: 3, child: Column(children: [
+      if (widget.showHandle) const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.drag_handle)),
+      Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 12), child: AppPageHeader(
+        title: tr(context, 'Settings'), icon: Icons.settings_outlined, compact: true,
+        onBack: widget.showHandle ? null : () => Navigator.of(context).maybePop())),
+      TabBar(isScrollable: true, onTap: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_tap_3', (index) {
+        setState(() => _section = index);
+        if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      }), tabs: [Tab(text: tr(context, 'General')), Tab(text: tr(context, 'Reading')), Tab(text: tr(context, 'Advanced'))]),
+      Expanded(child: PrimaryScrollController.none(child: ListView(
+        controller: _scrollController, primary: false, padding: const EdgeInsets.all(20),
+        children: switch (_section) { 0 => general, 1 => reading, _ => advanced },
+      ))),
+    ])));
   }
 
   Color _pagePresetColor(PagePreset preset) {
@@ -418,9 +272,12 @@ class _SettingsCard extends StatelessWidget {
           color: theme.dividerColor,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: child,
+        ),
       ),
     );
   }
@@ -463,7 +320,7 @@ class _SwitchRow extends StatelessWidget {
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       value: value,
-      onChanged: onChanged,
+      onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_15', onChanged),
       title: Text(
         tr(context, title),
         style: theme.textTheme.titleSmall?.copyWith(
@@ -474,7 +331,7 @@ class _SwitchRow extends StatelessWidget {
         tr(context, subtitle),
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
-          height: 1.34,
+          height: AppTheme.scriptLineHeight(1.34),
         ),
       ),
     );
@@ -508,7 +365,7 @@ class _SectionLabel extends StatelessWidget {
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+              letterSpacing: AppTheme.scriptLetterSpacing(0.2),
             ),
           ),
         ),
@@ -550,7 +407,9 @@ class _SliderBlock extends StatelessWidget {
           min: min,
           max: max,
           divisions: divisions ?? 11,
-          onChanged: onChanged,
+          label: '${(value * 100).round()}%',
+          semanticFormatterCallback: (value) => '${(value * 100).round()}%',
+          onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_16', onChanged),
         ),
       ],
     );
@@ -585,14 +444,18 @@ class _InlineSwitchTile extends StatelessWidget {
           color: theme.dividerColor.withValues(alpha: 0.38),
         ),
       ),
-      child: ListTile(
-        leading: Icon(icon, color: theme.colorScheme.primary),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        title: Text(tr(context, title)),
-        subtitle: Text(tr(context, subtitle)),
-        trailing: Switch.adaptive(
-          value: value,
-          onChanged: onChanged,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          onTap: ReaderAnalyticsService.instance.action('reader_settings_sheet.on_tap_4', () => onChanged(!value)),
+          leading: Icon(icon, color: theme.colorScheme.primary),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          title: Text(tr(context, title)),
+          subtitle: Text(tr(context, subtitle)),
+          trailing: Switch.adaptive(
+            value: value,
+            onChanged: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_changed_17', onChanged),
+          ),
         ),
       ),
     );
@@ -640,7 +503,7 @@ class _ChoiceBlock<T> extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          onSelected: (_) => onSelected(value),
+          onSelected: ReaderAnalyticsService.instance.change('reader_settings_sheet.on_selected_3', (_) => onSelected(value)),
           avatar: value is MushafEdition
               ? Icon(
                   Icons.menu_book_outlined,
@@ -687,14 +550,14 @@ class _InterfaceLanguageSetting extends StatelessWidget {
               tr(context, 'Choose the language for menus and controls.'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
-                height: 1.34,
+                height: AppTheme.scriptLineHeight(1.34),
               ),
             ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: ReaderLanguage.values.map((language) => ChoiceChip(
+              children: ReaderLanguage.values.where((language) => language != ReaderLanguage.romanUrdu).map((language) => ChoiceChip(
                 labelPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 label: Text(
                   language.label,
@@ -716,7 +579,7 @@ class _InterfaceLanguageSetting extends StatelessWidget {
                   ),
                 ),
                 selected: localization.language == language,
-                onSelected: (_) async {
+                onSelected: ReaderAnalyticsService.instance.change('reader_settings_sheet.set_language', (_) async {
                   try {
                     await localization.setLanguage(language);
                   } catch (_) {
@@ -726,7 +589,7 @@ class _InterfaceLanguageSetting extends StatelessWidget {
                       ));
                     }
                   }
-                },
+                }),
               )).toList(growable: false),
             ),
             const SizedBox(height: 10),

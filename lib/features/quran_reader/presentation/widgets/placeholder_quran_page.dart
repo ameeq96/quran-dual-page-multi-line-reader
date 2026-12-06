@@ -1,5 +1,7 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
 
 import '../../domain/models/quran_page.dart';
@@ -87,7 +89,7 @@ class PlaceholderQuranPage extends StatelessWidget {
                   tr(context, guidance),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    height: 1.35,
+                    height: AppTheme.scriptLineHeight(1.35),
                     color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
@@ -100,13 +102,13 @@ class PlaceholderQuranPage extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: offlineActions.onOpenDownloads,
+                        onPressed: ReaderAnalyticsService.instance.action('placeholder_quran_page.on_pressed', offlineActions.onOpenDownloads),
                         icon: const Icon(Icons.download_for_offline_outlined),
                         label: Text(tr(context, 'Open downloads')),
                       ),
                       if (offlineActions.onReadBundledEdition != null)
                         OutlinedButton.icon(
-                          onPressed: offlineActions.onReadBundledEdition,
+                          onPressed: ReaderAnalyticsService.instance.action('placeholder_quran_page.on_pressed_2', offlineActions.onReadBundledEdition),
                           icon: const Icon(Icons.menu_book_rounded),
                           label: Text(tr(context, 'Read 16-line Quran')),
                         ),

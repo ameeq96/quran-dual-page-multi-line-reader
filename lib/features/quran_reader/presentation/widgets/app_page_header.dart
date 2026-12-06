@@ -1,3 +1,7 @@
+import 'reader_voice_assistant.dart';
+import '../../../../core/services/reader_voice_commands.dart';
+import 'reader_app_bar.dart' show ReaderToolHint;
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
@@ -63,6 +67,7 @@ class AppPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final actions = <Widget>[if (ReaderVoiceCommands.toggleAssistant != null) const ReaderVoiceControlButton(), ...this.actions];
     final theme = Theme.of(context);
     final decor = AppDecor.of(context);
     final onHero = decor.onHero;
@@ -91,7 +96,7 @@ class AppPageHeader extends StatelessWidget {
             tooltip:
                 backTooltip ??
                 MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: onBack,
+            onPressed: ReaderAnalyticsService.instance.action('app_page_header.on_pressed', onBack),
             // Mirrors automatically under RTL (matchTextDirection).
             icon: const Icon(Icons.arrow_back_rounded, size: 22),
           );
@@ -114,7 +119,11 @@ class AppPageHeader extends StatelessWidget {
 
     final titleStyle =
         (compact ? theme.textTheme.titleLarge : theme.textTheme.headlineSmall)
-            ?.copyWith(color: onHero, fontWeight: FontWeight.w700);
+            ?.copyWith(
+              color: onHero,
+              fontWeight: FontWeight.w700,
+              height: AppTheme.heroTitleLineHeight,
+            );
 
     final Widget texts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,7 +155,10 @@ class AppPageHeader extends StatelessWidget {
                 (compact
                         ? theme.textTheme.bodySmall
                         : theme.textTheme.bodyMedium)
-                    ?.copyWith(color: onHero.withValues(alpha: 0.8)),
+                    ?.copyWith(
+                      color: onHero.withValues(alpha: 0.8),
+                      height: AppTheme.heroBodyLineHeight,
+                    ),
           ),
         ],
       ],
@@ -260,13 +272,14 @@ class AppPageHeader extends StatelessWidget {
                         head = stacked(withBadge: !narrow);
                       }
                       if (bottom == null) {
-                        return head;
+                        return Column(mainAxisSize: MainAxisSize.min, children: [head, ReaderToolHint(title: title)]);
                       }
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           head,
+                          ReaderToolHint(title: title),
                           SizedBox(height: compact ? 12 : 16),
                           DefaultTextStyle.merge(
                             style: TextStyle(color: onHero),

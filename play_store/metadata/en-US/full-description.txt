@@ -1,14 +1,52 @@
-Read the Quran with a focused Mushaf-style experience built for smooth daily use.
+Read the Quran Pak exactly as it looks in your printed Mushaf. Quran Pak Dual Page Reader shows the original 16 line Quran pages side by side, like an open book, and works offline.
 
-Quran Pak Dual Page Reader brings together dual-page reading, offline edition packs, surah and sipara navigation, and audio-friendly study tools in one app.
+Built for daily tilawat, Hifz revision and students of the Quran, it brings your Mushaf, prayer times and study tools into one calm, easy app.
 
-Key features:
-- Offline Quran reading with bundled page packs
-- Dual-page and single-page Mushaf experience
-- Multiple multi-line editions with edition-aware navigation
-- Surah and sipara search
-- Audio playback support for recitation study
-- Bookmarks, notes, favorites, and reading progress
-- Smooth page browsing and optimized image loading
+16 LINE QURAN AND MORE MUSHAF EDITIONS
+• 16 line Quran Pak, the script most readers in Pakistan and India learned on
+• 10, 13, 14, 15 and 17 line Quran editions
+• Kanzul Iman edition with Urdu translation
+• Dual page view in landscape and single page view in portrait
+• Zoom, full screen reading and page numbers that match the printed Mushaf
 
-Designed for clarity, speed, and reliable offline access.
+READ OFFLINE
+• The 16 line Mushaf is ready to read without internet
+• Download other editions once and read them anywhere
+• Low memory mode for older phones
+
+FIND YOUR PLACE QUICKLY
+• Surah index for all 114 Surahs and Sipara (Juz) index for all 30 Paras
+• Go to any page number
+• Bookmarks, favourites and notes
+• The app remembers where you stopped and shows your reading progress
+
+LISTEN TO RECITATION
+• Audio recitation by well known Qaris
+• Play a Surah while you follow the page
+• Background playback while your screen is off
+
+HIFZ AND DAILY READING PLANS
+• Hifz trainer that hides lines so you can test your memory
+• Daily page targets, reading streak and Khatam plans
+• Record your recitation and share it with your Ustad for feedback
+
+NAMAZ TIMES, AZAN AND QIBLA
+• Prayer times for your city with Hanafi and Shafi Asr options
+• Azan and prayer reminders
+• Qibla direction compass
+• Qaza tracker and Ramadan companion
+
+UNDERSTAND WHAT YOU READ
+• Translation and notes for the page you are reading
+• Word by word study
+• Compare Mushaf editions side by side
+• Smart search to find an Ayah
+
+MADE TO BE COMFORTABLE
+• Day and night mode, with a separate dark mode for Quran pages
+• Larger text and high contrast options
+• Interface in English, Urdu, Roman Urdu and Arabic
+
+Quran Pak Dual Page Reader is for huffaz, students, teachers and everyone who wants to read the Quran on a phone or tablet the same way they read it in a printed Mushaf.
+
+Also available on the web at quranreading.online

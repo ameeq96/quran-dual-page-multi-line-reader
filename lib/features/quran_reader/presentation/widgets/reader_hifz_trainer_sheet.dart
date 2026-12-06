@@ -1,9 +1,11 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import '../../../../app/app_theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../../../core/constants/quran_constants.dart';
 import '../../domain/models/quran_page.dart';
@@ -141,7 +143,10 @@ class _ReaderHifzTrainerSheetState extends State<_ReaderHifzTrainerSheet> {
                   children: [
                     _TrainerChip(
                       icon: Icons.menu_book_rounded,
-                      label: tr(context, '${_edition.label} - Page ${page.number}'),
+                      label: ReaderMessages.of(context).labelWithPage(
+                        tr(context, _edition.label),
+                        page.number,
+                      ),
                     ),
                     _TrainerChip(
                       icon: Icons.drag_indicator_rounded,
@@ -162,7 +167,7 @@ class _ReaderHifzTrainerSheetState extends State<_ReaderHifzTrainerSheet> {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 48),
                     ),
-                    onPressed: _toggleLinesVisibility,
+                    onPressed: ReaderAnalyticsService.instance.action('reader_hifz_trainer_sheet.toggle_lines_visibility', _toggleLinesVisibility),
                     icon: Icon(
                       _linesHidden
                           ? Icons.visibility_outlined
@@ -180,9 +185,9 @@ class _ReaderHifzTrainerSheetState extends State<_ReaderHifzTrainerSheet> {
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 48),
                     ),
-                    onPressed: () {
+                    onPressed: ReaderAnalyticsService.instance.action('reader_hifz_trainer_sheet.on_pressed', () {
                       setState(_resetAnchors);
-                    },
+                    }),
                     icon: const Icon(Icons.restart_alt_rounded),
                     label: Text(tr(context, 'Reset bars')),
                   ),
@@ -275,7 +280,7 @@ class _ManualHifzPreview extends StatelessWidget {
             width: 280,
             height: 280 / aspectRatio,
             child: GestureDetector(
-              onDoubleTap: onReset,
+              onDoubleTap: ReaderAnalyticsService.instance.action('reader_hifz_trainer_sheet.on_double_tap', onReset),
               child: Stack(
                 children: [
                   Positioned.fill(

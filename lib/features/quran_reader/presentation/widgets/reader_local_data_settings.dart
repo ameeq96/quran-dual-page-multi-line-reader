@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -44,24 +45,24 @@ class _ReaderLocalDataSettingsState extends State<ReaderLocalDataSettings> {
     return AnimatedBuilder(animation: store, builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(tr(context, 'Family profiles'), style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 6),
-      Text(tr(context, 'Separate reading progress, bookmarks, notes and settings on this browser. Profiles are not password protected.')),
+      Text(tr(context, 'Each person keeps separate progress, bookmarks and notes on this device. Profiles do not have passwords.')),
       const SizedBox(height: 12),
       ...store.profiles.map((p) => ListTile(contentPadding: EdgeInsets.zero,
         leading: Icon(p.id == store.activeId ? Icons.account_circle : Icons.account_circle_outlined),
         title: Text(p.name == 'Main reader' ? tr(context, p.name) : p.name),
         subtitle: p.id == store.activeId ? Text(tr(context, 'Current profile')) : null,
-        trailing: IconButton(tooltip: tr(context, 'Rename profile'), onPressed: _busy ? null : () => _name(profile: p), icon: const Icon(Icons.edit_outlined)),
-        onTap: _busy || p.id == store.activeId ? null : () => _switch(p.id))),
-      OutlinedButton.icon(onPressed: _busy || store.profiles.length >= 8 ? null : () => _name(), icon: const Icon(Icons.person_add_alt), label: Text(tr(context, 'New local profile'))),
+        trailing: IconButton(tooltip: tr(context, 'Rename profile'), onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed', _busy ? null : () => _name(profile: p)), icon: const Icon(Icons.edit_outlined)),
+        onTap: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_tap', _busy || p.id == store.activeId ? null : () => _switch(p.id)))),
+      OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_2', _busy || store.profiles.length >= 8 ? null : () => _name()), icon: const Icon(Icons.person_add_alt), label: Text(tr(context, 'New local profile'))),
       const Divider(height: 32),
       Text(tr(context, 'Restore history & Undo'), style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 6),
-      Text(tr(context, 'Up to 15 local restore points. Changes are saved automatically; deletions and replacements keep a copy first. Browser data removal also removes this history.')),
+      Text(tr(context, 'Recent copies of your data are saved here so you can undo changes. Removing app or browser data also removes these copies.')),
       const SizedBox(height: 10),
       if (widget.controller.backupHistoryError case final error?) Text(tr(context, error), style: TextStyle(color: Theme.of(context).colorScheme.error)),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.tonalIcon(onPressed: _busy ? null : _history, icon: const Icon(Icons.history), label: Text(tr(context, 'Restore history & Undo'))),
-        OutlinedButton.icon(onPressed: _busy ? null : () => _run(() => widget.controller.saveRestorePoint('Manual backup', force: true)), icon: const Icon(Icons.save_outlined), label: Text(tr(context, 'Save restore point'))),
+        FilledButton.tonalIcon(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_3', _busy ? null : _history), icon: const Icon(Icons.history), label: Text(tr(context, 'Restore history & Undo'))),
+        OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.run', _busy ? null : () => _run(() => widget.controller.saveRestorePoint('Manual backup', force: true))), icon: const Icon(Icons.save_outlined), label: Text(tr(context, 'Save restore point'))),
       ]),
       if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
     ]));
@@ -82,8 +83,8 @@ class _ProfileNameDialogState extends State<_ProfileNameDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: Text(tr(context, widget.profile == null ? 'New local profile' : 'Rename profile')),
     content: TextField(controller: _text, autofocus: true, maxLength: 40, decoration: InputDecoration(labelText: tr(context, 'Profile name'))),
-    actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr(context, 'Cancel'))),
-      FilledButton(onPressed: () { if (_text.text.trim().isNotEmpty) Navigator.pop(context, _text.text.trim()); }, child: Text(tr(context, 'Save')))],
+    actions: [TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_4', () => Navigator.pop(context)), child: Text(tr(context, 'Cancel'))),
+      FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_5', () { if (_text.text.trim().isNotEmpty) Navigator.pop(context, _text.text.trim()); }), child: Text(tr(context, 'Save')))],
   );
 }
 
@@ -101,8 +102,8 @@ class _RestoreHistoryScreenState extends State<_RestoreHistoryScreen> {
     final approved = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
       title: Text(tr(dialog, 'Restore this point?')),
       content: Text(tr(dialog, 'This replaces this profile’s reader data. A copy of your current reader data is saved first, so you can undo the restore. Recordings and image pins are kept separately.')),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(tr(dialog, 'Cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(tr(dialog, 'Restore')))],
+      actions: [TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_6', () => Navigator.pop(dialog, false)), child: Text(tr(dialog, 'Cancel'))),
+        FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_7', () => Navigator.pop(dialog, true)), child: Text(tr(dialog, 'Restore')))],
     ));
     if (approved != true || !mounted) return;
     setState(() { _busy = true; _error = null; });
@@ -128,12 +129,12 @@ class _RestoreHistoryScreenState extends State<_RestoreHistoryScreen> {
           if (_error != null) Text(tr(context, _error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if (_busy) const LinearProgressIndicator(),
           if (undoPoints.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 16), child: FilledButton.icon(
-            onPressed: _busy ? null : () => _restore(undoPoints.first), icon: const Icon(Icons.undo), label: Text(tr(context, 'Undo last data change')))),
+            onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_8', _busy ? null : () => _restore(undoPoints.first)), icon: const Icon(Icons.undo), label: Text(tr(context, 'Undo last data change')))),
           if (points.isEmpty) Text(tr(context, 'No restore points yet. Use Save restore point, or make a reading change.')),
           for (final point in points) Card(child: ListTile(
             leading: const Icon(Icons.restore), title: Text(tr(context, point.reason)),
             subtitle: Text('${point.createdAt.toLocal()}'.split('.').first),
-            trailing: OutlinedButton(onPressed: _busy ? null : () => _restore(point), child: Text(tr(context, 'Restore'))),
+            trailing: OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('reader_local_data_settings.on_pressed_9', _busy ? null : () => _restore(point)), child: Text(tr(context, 'Restore'))),
           )),
         ]);
       },

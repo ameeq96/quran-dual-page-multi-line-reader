@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_widget_title">Quran Pak 16 Line: Dual Page</string>
+    <string name="reader_widget_open">پڑھنا جاری رکھیں</string>
+    <string name="reader_widget_page">%1$s · صفحہ %2$d</string>
+    <string name="reader_widget_setup">اپنا مقام محفوظ کرنے کے لیے ایپ کھولیں۔</string>
+</resources>

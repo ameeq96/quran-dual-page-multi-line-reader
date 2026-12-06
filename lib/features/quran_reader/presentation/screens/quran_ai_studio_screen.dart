@@ -1,3 +1,6 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_voice_assistant.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -135,11 +138,11 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
           title: Text(_suiteTr(context, 'Unsaved recording')),
           content: Text(_suiteTr(context, 'Save this recording before continuing, or choose Discard to remove it.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+            TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed', () => Navigator.pop(dialogContext, 'cancel')),
                 child: Text(tr(dialogContext, 'Cancel'))),
-            TextButton(onPressed: () => Navigator.pop(dialogContext, 'discard'),
+            TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_2', () => Navigator.pop(dialogContext, 'discard')),
                 child: Text(_suiteTr(context, 'Discard recording'))),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, 'save'),
+            FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_3', () => Navigator.pop(dialogContext, 'save')),
                 child: Text(tr(dialogContext, 'Save recording'))),
           ],
         ));
@@ -390,7 +393,7 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
+    return ReaderAnalyticsScreen(name: 'quran_ai_studio', child: AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
         widget.controller.aiSettingsListenable,
         widget.controller.settingsListenable,
@@ -427,6 +430,7 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
             backgroundColor: themeData.scaffoldBackgroundColor,
             appBar: AppBar(
               title: Text(tr(context, 'AI Studio')),
+              actions: const [ReaderVoiceControlButton()],
               centerTitle: false,
             ),
             body: ListView(
@@ -460,7 +464,7 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
                       widget.controller.hasAdminAiConfiguration,
                   onSelectLanguage: widget.controller.setAiResponseLanguage,
                   onSelectDepth: widget.controller.setAiResponseDepth,
-                  onSelected: (tool) => unawaited(_selectTool(tool)),
+                  onSelected: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.select_tool', (tool) => unawaited(_selectTool(tool)))!,
                 ),
                 const SizedBox(height: 14),
                 if (_selectedTool != QuranAiTool.smartSearch) ...[
@@ -507,7 +511,7 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 56),
                   child: FilledButton.icon(
-                    onPressed: _isRunning || _voiceCapture.isBusy ? null : _runTool,
+                    onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.run_tool', _isRunning || _voiceCapture.isBusy ? null : _runTool),
                     icon: _isRunning
                         ? const ReaderSkeletonBlock(
                             width: 18,
@@ -587,13 +591,13 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
                     valueListenable: widget.controller.pageListenable,
                     builder: (context, page, _) => Wrap(spacing: 10, runSpacing: 10, children: [
                       if (_result!.tool != QuranAiTool.quranQuiz && _result!.tool != QuranAiTool.flashcards)
-                        OutlinedButton.icon(onPressed: () => _copyStudyResult(_result!),
+                        OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.copy_study_result', () => _copyStudyResult(_result!)),
                             icon: const Icon(Icons.copy_rounded), label: Text(_suiteTr(context, 'Copy with sources'))),
                       if (const {QuranAiTool.studyNotes, QuranAiTool.dailyLesson,
                           QuranAiTool.revisionPlan}.contains(_result!.tool))
                         FilledButton.tonalIcon(
-                          onPressed: _isSaving || _result!.contextPageNumber != page
-                              ? null : () => _saveStudyResult(_result!),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.save_study_result', _isSaving || _result!.contextPageNumber != page
+                              ? null : () => _saveStudyResult(_result!)),
                           icon: const Icon(Icons.note_add_outlined),
                           label: Text(_suiteTr(context, _isSaving ? 'Saving…' : 'Add to page note'))),
                     ]),
@@ -622,7 +626,7 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
           )),
         );
       },
-    );
+    ));
   }
 }
 
@@ -833,11 +837,11 @@ class _StudySelectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget choice(String label, int value, List<int> values, ValueChanged<int> changed) =>
-        SizedBox(width: 180, child: DropdownButtonFormField<int>(
+        SizedBox(width: 180, child: ReaderSearchableDropdown<int>(
           key: ValueKey('$label:$value'), initialValue: value, isExpanded: true,
           decoration: InputDecoration(labelText: _suiteTr(context, label)),
           items: values.map((number) => DropdownMenuItem(value: number, child: Text('$number'))).toList(),
-          onChanged: !enabled ? null : (number) { if (number != null) changed(number); }));
+          onChanged: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.on_changed', !enabled ? null : (number) { if (number != null) changed(number); })));
     return _StudyPanel(children: [
       Text(_suiteTr(context, 'Ayah sources'), style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 10),
@@ -874,7 +878,7 @@ class _StudyChatCard extends StatelessWidget {
   Widget build(BuildContext context) => _StudyPanel(children: [
     Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Text(_suiteTr(context, 'Study conversation'), style: Theme.of(context).textTheme.titleMedium),
-      TextButton.icon(onPressed: onClear, icon: const Icon(Icons.clear_all_rounded),
+      TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_4', onClear), icon: const Icon(Icons.clear_all_rounded),
           label: Text(_suiteTr(context, 'Clear conversation'))),
     ]),
     for (final turn in turns) ...[
@@ -915,12 +919,12 @@ class _StudyVersesCard extends StatelessWidget {
       Text('${verse.verseKey} · ${verse.chapterName}', style: Theme.of(context).textTheme.labelLarge),
       const SizedBox(height: 10),
       SelectableText(verse.arabic, textDirection: TextDirection.rtl,
-          style: const TextStyle(fontSize: 24, height: 1.8)),
+          style: const TextStyle(fontSize: 24, height: 1.8, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
       const SizedBox(height: 10),
       SelectableText(verse.translationFor(language),
           textDirection: language == AiResponseLanguage.urdu ? TextDirection.rtl : TextDirection.ltr),
       if (result.searchResults.any((hit) => hit.verseKey == verse.verseKey))
-        TextButton.icon(onPressed: () => onOpen(verse.verseKey), icon: const Icon(Icons.menu_book_outlined),
+        TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_5', () => onOpen(verse.verseKey)), icon: const Icon(Icons.menu_book_outlined),
             label: Text(_suiteTr(context, 'Open source page'))),
     ],
   ]);
@@ -952,7 +956,7 @@ class _StudyQuizCardState extends State<_StudyQuizCard> {
       Text('${_suiteTr(context, 'Score')}: ${_checked.values.where((value) => value).length} / ${questions.length}'),
       const SizedBox(height: 14),
       SelectableText(question.arabic, textDirection: TextDirection.rtl,
-          style: const TextStyle(fontSize: 24, height: 1.8)),
+          style: const TextStyle(fontSize: 24, height: 1.8, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
       const SizedBox(height: 10),
       Text(_suiteTr(context, 'Choose the matching verified translation.')),
       for (var option = 0; option < question.options.length; option++) Padding(
@@ -962,7 +966,7 @@ class _StudyQuizCardState extends State<_StudyQuizCard> {
           style: OutlinedButton.styleFrom(alignment: AlignmentDirectional.centerStart,
               side: BorderSide(color: _selected == option ? Theme.of(context).colorScheme.primary
                   : Theme.of(context).dividerColor), padding: const EdgeInsets.all(14)),
-          onPressed: checked ? null : () => setState(() => _selected = option),
+          onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_6', checked ? null : () => setState(() => _selected = option)),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(_selected == option ? Icons.radio_button_checked : Icons.radio_button_off, size: 20),
             const SizedBox(width: 10), Expanded(child: Text(question.options[option].translation)),
@@ -976,17 +980,17 @@ class _StudyQuizCardState extends State<_StudyQuizCard> {
         ])),
       const SizedBox(height: 12),
       Wrap(spacing: 10, runSpacing: 10, children: [
-        if (!checked) FilledButton(onPressed: _selected == null ? null : () {
+        if (!checked) FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_7', _selected == null ? null : () {
           setState(() => _checked[_index] = _selected == correct);
-        }, child: Text(_suiteTr(context, 'Check answer'))),
-        if (checked && _index < questions.length - 1) FilledButton(onPressed: () {
+        }), child: Text(_suiteTr(context, 'Check answer'))),
+        if (checked && _index < questions.length - 1) FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_8', () {
           setState(() { _index++; _selected = null; });
-        }, child: Text(_suiteTr(context, 'Next question'))),
-        if (checked && _index == questions.length - 1) TextButton(onPressed: () {
+        }), child: Text(_suiteTr(context, 'Next question'))),
+        if (checked && _index == questions.length - 1) TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_9', () {
           setState(() { _index = 0; _selected = null; _checked.clear(); });
-        }, child: Text(_suiteTr(context, 'Restart quiz'))),
+        }), child: Text(_suiteTr(context, 'Restart quiz'))),
         if (checked && widget.result.searchResults.any((hit) => hit.verseKey == question.verseKey))
-          TextButton(onPressed: () => widget.onOpen(question.verseKey),
+          TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_10', () => widget.onOpen(question.verseKey)),
               child: Text(_suiteTr(context, 'Open source page'))),
       ]),
     ]);
@@ -1012,21 +1016,21 @@ class _StudyFlashcardsState extends State<_StudyFlashcards> {
       Text('${_suiteTr(context, 'Card')} ${_index + 1} / ${verses.length}', style: Theme.of(context).textTheme.titleMedium),
       Text('${verse.verseKey} · ${verse.chapterName}'), const SizedBox(height: 18),
       SelectableText(verse.arabic, textDirection: TextDirection.rtl,
-          style: const TextStyle(fontSize: 26, height: 1.8)),
+          style: const TextStyle(fontSize: 26, height: 1.8, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
       const SizedBox(height: 18),
       if (_revealed) SelectableText(verse.translationFor(widget.language),
           textDirection: widget.language == AiResponseLanguage.urdu ? TextDirection.rtl : TextDirection.ltr),
-      FilledButton.tonalIcon(onPressed: () => setState(() => _revealed = !_revealed),
+      FilledButton.tonalIcon(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_11', () => setState(() => _revealed = !_revealed)),
           icon: const Icon(Icons.flip_rounded), label: Text(_suiteTr(context,
               _revealed ? 'Hide translation' : 'Reveal translation'))),
       const SizedBox(height: 12),
       Wrap(spacing: 10, runSpacing: 10, children: [
-        OutlinedButton(onPressed: _index == 0 ? null : () => setState(() { _index--; _revealed = false; }),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_12', _index == 0 ? null : () => setState(() { _index--; _revealed = false; })),
             child: Text(_suiteTr(context, 'Previous card'))),
-        OutlinedButton(onPressed: _index == verses.length - 1 ? null : () => setState(() { _index++; _revealed = false; }),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_13', _index == verses.length - 1 ? null : () => setState(() { _index++; _revealed = false; })),
             child: Text(_suiteTr(context, 'Next card'))),
         if (widget.result.searchResults.any((hit) => hit.verseKey == verse.verseKey))
-          TextButton(onPressed: () => widget.onOpen(verse.verseKey), child: Text(_suiteTr(context, 'Open source page'))),
+          TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_14', () => widget.onOpen(verse.verseKey)), child: Text(_suiteTr(context, 'Open source page'))),
       ]),
     ]);
   }
@@ -1040,8 +1044,8 @@ class _StudyRevisionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget references(List<String> values) => values.isEmpty ? Text(_suiteTr(context, 'None scheduled.'))
         : Wrap(spacing: 8, runSpacing: 8, children: values.map((reference) => ActionChip(
-            label: Text(reference), onPressed: result.searchResults.any((hit) => hit.verseKey == reference)
-                ? () => onOpen(reference) : null)).toList());
+            label: Text(reference), onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_15', result.searchResults.any((hit) => hit.verseKey == reference)
+                ? () => onOpen(reference) : null))).toList());
     return _StudyPanel(children: [
       Text(_suiteTr(context, 'Revision schedule'), style: Theme.of(context).textTheme.titleMedium),
       for (final day in result.revisionDays) ...[
@@ -1064,18 +1068,18 @@ class _StudyTextComparisonCard extends StatelessWidget {
     const SizedBox(height: 8),
     Text(_suiteTr(context, 'Text comparison only. This does not assess pronunciation or audio.')),
     const SizedBox(height: 12), Text(_suiteTr(context, 'Verified Arabic')),
-    SelectableText(comparison.expected, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 22, height: 1.8)),
+    SelectableText(comparison.expected, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 22, height: 1.8, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
     const SizedBox(height: 12), Text(_suiteTr(context, 'Your recalled text')),
-    SelectableText(comparison.recalled, textDirection: TextDirection.rtl),
+    SelectableText(comparison.recalled, textDirection: TextDirection.rtl, style: const TextStyle(fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
     const SizedBox(height: 12),
     Text('${_suiteTr(context, 'Matched words')}: ${comparison.matchedWordCount} / ${comparison.expectedWordCount}'),
     if (comparison.missingWords.isNotEmpty) ...[
       const SizedBox(height: 8), Text(_suiteTr(context, 'Missing words')),
-      SelectableText(comparison.missingWords.join(' '), textDirection: TextDirection.rtl),
+      SelectableText(comparison.missingWords.join(' '), textDirection: TextDirection.rtl, style: const TextStyle(fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
     ],
     if (comparison.extraWords.isNotEmpty) ...[
       const SizedBox(height: 8), Text(_suiteTr(context, 'Extra words')),
-      SelectableText(comparison.extraWords.join(' '), textDirection: TextDirection.rtl),
+      SelectableText(comparison.extraWords.join(' '), textDirection: TextDirection.rtl, style: const TextStyle(fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
     ],
   ]);
 }
@@ -1142,7 +1146,7 @@ class _OverviewCard extends StatelessWidget {
                       tr(context, 'STUDY COMPANION'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: foreground.withValues(alpha: 0.78),
-                        letterSpacing: 1.8,
+                        letterSpacing: AppTheme.scriptLetterSpacing(1.8),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1152,7 +1156,7 @@ class _OverviewCard extends StatelessWidget {
                       style: theme.textTheme.headlineSmall?.copyWith(
                         color: foreground,
                         fontWeight: FontWeight.w600,
-                        letterSpacing: -0.5,
+                        letterSpacing: AppTheme.scriptLetterSpacing(-0.5),
                       ),
                     ),
                   ],
@@ -1165,7 +1169,7 @@ class _OverviewCard extends StatelessWidget {
             tr(context, 'Explore meaning, strengthen memorization, and make room for thoughtful reflection.'),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: foreground.withValues(alpha: 0.88),
-              height: 1.55,
+              height: AppTheme.scriptLineHeight(1.55),
             ),
           ),
           const SizedBox(height: 20),
@@ -1242,11 +1246,11 @@ class _ToolPicker extends StatelessWidget {
                     (language) => ChoiceChip(
                       label: Text(tr(context, language.label)),
                       selected: aiSettings.responseLanguage == language,
-                      onSelected: languageLocked || !enabled
+                      onSelected: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.on_selected', languageLocked || !enabled
                           ? null
                           : (_) {
                               onSelectLanguage(language);
-                            },
+                            }),
                     ),
                   )
                   .toList(growable: false),
@@ -1271,11 +1275,11 @@ class _ToolPicker extends StatelessWidget {
                 (depth) => ChoiceChip(
                   label: Text(tr(context, depth.label)),
                   selected: aiSettings.responseDepth == depth,
-                  onSelected: depthLocked || !enabled
+                  onSelected: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.on_selected_2', depthLocked || !enabled
                       ? null
                       : (_) {
                           onSelectDepth(depth);
-                        },
+                        }),
                 ),
               )
               .toList(growable: false),
@@ -1297,11 +1301,11 @@ class _ToolPicker extends StatelessWidget {
             tr(context, 'How would you like to study?'),
             style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w600,
-              letterSpacing: -0.35,
+              letterSpacing: AppTheme.scriptLetterSpacing(-0.35),
             ),
           ),
           const SizedBox(height: 18),
-          DropdownButtonFormField<QuranAiTool>(
+          ReaderSearchableDropdown<QuranAiTool>(
             key: ValueKey('${selectedTool.name}:$selectionRevision'),
             initialValue: selectedTool,
             isExpanded: true,
@@ -1328,16 +1332,16 @@ class _ToolPicker extends StatelessWidget {
                   ),
                 )
                 .toList(growable: false),
-            onChanged: !enabled ? null : (tool) {
+            onChanged: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.on_changed_2', !enabled ? null : (tool) {
               if (tool != null) onSelected(tool);
-            },
+            }),
           ),
           const SizedBox(height: 12),
           Text(
             _suiteTr(context, selectedTool.subtitle),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              height: 1.5,
+              height: AppTheme.scriptLineHeight(1.5),
             ),
           ),
           const Padding(
@@ -1533,12 +1537,12 @@ class _VoiceInputCard extends StatelessWidget {
             },
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              height: 1.5,
+              height: AppTheme.scriptLineHeight(1.5),
             ),
           ),
           if (onlineRecognition) ...[
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
+            ReaderSearchableDropdown<String>(
               initialValue: language,
               decoration: InputDecoration(
                 labelText: tr(context, 'Spoken language'),
@@ -1548,11 +1552,11 @@ class _VoiceInputCard extends StatelessWidget {
                 DropdownMenuItem(value: 'ur-PK', child: Text(tr(context, 'Urdu'))),
                 DropdownMenuItem(value: 'en-US', child: Text(tr(context, 'English'))),
               ],
-              onChanged: enabled && !busy
+              onChanged: ReaderAnalyticsService.instance.change('quran_ai_studio_screen.on_changed_3', enabled && !busy
                   ? (value) {
                       if (value != null) onLanguageChanged(value);
                     }
-                  : null,
+                  : null),
             ),
             const SizedBox(height: 8),
             Text(tr(context, 'The transcript is added to the input above.')),
@@ -1580,34 +1584,34 @@ class _VoiceInputCard extends StatelessWidget {
             children: [
               if (!busy)
                 FilledButton.icon(
-                  onPressed: enabled && capture.supported ? onStart : null,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_16', enabled && capture.supported ? onStart : null),
                   icon: const Icon(Icons.mic_rounded),
                   label: Text(tr(context,
                       onlineRecognition ? 'Record and transcribe' : 'Record audio')),
                 ),
               if (capture.phase == ReaderVoiceCapturePhase.recording)
                 FilledButton.icon(
-                  onPressed: onStop,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_17', onStop),
                   icon: const Icon(Icons.stop_rounded),
                   label: Text(tr(context, 'Stop recording')),
                 ),
               if (busy || capture.hasRecording)
                 OutlinedButton.icon(
-                  onPressed: onCancel,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_18', onCancel),
                   icon: const Icon(Icons.close_rounded),
                   label: Text(tr(context,
                       busy ? 'Cancel recording' : 'Discard recording')),
                 ),
               if (capture.hasRecording && !busy) ...[
                 OutlinedButton.icon(
-                  onPressed: capture.togglePlayback,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_19', capture.togglePlayback),
                   icon: Icon(capture.isPlaying
                       ? Icons.pause_rounded : Icons.play_arrow_rounded),
                   label: Text(tr(context,
                       capture.isPlaying ? 'Pause playback' : 'Play recording')),
                 ),
                 OutlinedButton.icon(
-                  onPressed: capture.download,
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_20', capture.download),
                   icon: const Icon(Icons.download_rounded),
                   label: Text(tr(context, 'Download recording')),
                 ),
@@ -1621,7 +1625,7 @@ class _VoiceInputCard extends StatelessWidget {
                   'Voice recording is available in Chrome on HTTPS or localhost.'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
-                height: 1.5,
+                height: AppTheme.scriptLineHeight(1.5),
               ),
             ),
           ],
@@ -1678,7 +1682,7 @@ class _ResultCard extends StatelessWidget {
                       _suiteTr(context, result.tool.title),
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
-                        height: 1.15,
+                        height: AppTheme.scriptLineHeight(1.15),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1695,7 +1699,7 @@ class _ResultCard extends StatelessWidget {
                         _suiteTr(context, result.tool.title),
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
-                        height: 1.15,
+                        height: AppTheme.scriptLineHeight(1.15),
                       ),
                     ),
                   ),
@@ -1730,15 +1734,15 @@ class _ResultCard extends StatelessWidget {
                       tr(context, pageReference),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
-                        height: 1.2,
+                        height: AppTheme.scriptLineHeight(1.2),
                       ),
                     ),
                   ],
                 );
                 final openPageButton = FilledButton.tonalIcon(
-                  onPressed: () {
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_21', () {
                     onOpenCurrentPage();
-                  },
+                  }),
                   icon: const Icon(Icons.menu_book_rounded),
                   label: Text(tr(context, 'Open page $currentPageNumber')),
                 );
@@ -1781,7 +1785,7 @@ class _ResultCard extends StatelessWidget {
             },
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              height: 1.5,
+              height: AppTheme.scriptLineHeight(1.5),
             ),
           ),
           const SizedBox(height: 12),
@@ -1892,9 +1896,9 @@ class _BookmarkSuggestionCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(_suiteTr(context, 'This saves the current reading page, not an exact Ayah location.')),
           FilledButton.tonalIcon(
-            onPressed: () {
+            onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_22', () {
               onApply(suggestion);
-            },
+            }),
             icon: const Icon(Icons.bookmark_add_outlined),
             label: Text(_suiteTr(context, 'Bookmark the current reading page')),
           ),
@@ -1941,9 +1945,9 @@ class _SearchResultsCard extends StatelessWidget {
                 color: theme.colorScheme.surfaceContainerLow,
               ),
               child: ListTile(
-                onTap: () {
+                onTap: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_tap', () {
                   onOpen(result);
-                },
+                }),
                 title: Text(
                   result.title,
                   maxLines: 1,
@@ -2038,7 +2042,7 @@ class _AiOutputBlock {
           text,
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            height: 1.25,
+            height: AppTheme.scriptLineHeight(1.25),
           ),
         );
       case _AiOutputBlockType.bullet:
@@ -2058,7 +2062,7 @@ class _AiOutputBlock {
             Expanded(
               child: Text(
                 text,
-                style: theme.textTheme.bodyLarge?.copyWith(height: 1.45),
+                style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.45)),
               ),
             ),
           ],
@@ -2066,7 +2070,7 @@ class _AiOutputBlock {
       case _AiOutputBlockType.paragraph:
         return Text(
           text,
-          style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
+          style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.5)),
         );
     }
   }

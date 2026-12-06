@@ -14,6 +14,21 @@ extension type _BrowserStorageEstimate(JSObject _) implements JSObject {
   external JSNumber? get quota;
 }
 
+@JS('globalThis.caches')
+external _ReaderCacheStorage? get _readerCacheStorage;
+
+extension type _ReaderCacheStorage(JSObject _) implements JSObject {
+  external JSPromise<_ReaderCacheResponse?> match(JSString request);
+}
+extension type _ReaderCacheResponse(JSObject _) implements JSObject {
+  external int get status;
+  external JSPromise<_ReaderCacheBlob> blob();
+}
+extension type _ReaderCacheBlob(JSObject _) implements JSObject {
+  external int get size;
+  external JSPromise<JSArrayBuffer> arrayBuffer();
+}
+
 class BrowserFileStore {
   BrowserFileStore._();
   static final BrowserFileStore instance = BrowserFileStore._();
@@ -25,6 +40,43 @@ class BrowserFileStore {
 
   Set<String> get keys => _urls.keys.toSet();
   String? urlFor(String key) => _urls[key];
+
+  Future<Map<String, dynamic>> cacheBundledQuranBatch() async {
+    final worker = html.window.navigator.serviceWorker?.controller;
+    if (worker == null) throw StateError('Open the website online once before preparing offline scans.');
+    final channel = html.MessageChannel();
+    try {
+      final reply = channel.port1.onMessage.first.timeout(const Duration(seconds: 90));
+      worker.postMessage({'type': 'CACHE_FULL_QURAN_BATCH'}, [channel.port2]);
+      final event = await reply;
+      if (event.data is! Map) throw const FormatException('Invalid offline cache response.');
+      final value = Map<String, dynamic>.from(event.data as Map);
+      final completed = value['completed']; final total = value['total'];
+      if (!['ready', 'downloading', 'paused'].contains(value['state']) ||
+          completed is! int || total is! int || completed < 0 || total < 1 || total > 50000 || completed > total ||
+          (value['state'] == 'ready' && completed != total)) throw const FormatException('Invalid offline cache response.');
+      return value;
+    } finally { channel.port1.close(); channel.port2.close(); }
+  }
+
+  Future<Uint8List?> readCacheOnlyBytes(String source, {int maxBytes = 33554432}) async {
+    if (maxBytes < 1) return null;
+    if (source.startsWith('blob:')) {
+      await initialize();
+      final keys = _urls.entries.where((e) => e.value == source).map((e) => e.key).toList();
+      if (keys.length != 1 || (_sizes[keys.single] ?? maxBytes + 1) > maxBytes) return null;
+      final bytes = await readBytes(keys);
+      return bytes.isEmpty || bytes.length > maxBytes ? null : bytes;
+    }
+    if (!source.startsWith('assets/')) return null;
+    final uri = Uri.parse(html.document.baseUri!).resolve('assets/$source');
+    final response = await _readerCacheStorage?.match(uri.toString().toJS).toDart;
+    if (response == null || response.status != 200) return null;
+    final blob = await response.blob().toDart;
+    if (blob.size == 0 || blob.size > maxBytes) return null;
+    final bytes = Uint8List.view((await blob.arrayBuffer().toDart).toDart);
+    return bytes.length > maxBytes ? null : bytes;
+  }
 
   Future<void> initialize() => _opening ??= _open();
 

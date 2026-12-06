@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,9 @@ void main() {
     PrayerCalculator.initialize();
     await ReaderLocalization.instance.load();
   });
+
+  Finder mainScroll() => find.descendant(of: find.byType(ListView).first,
+      matching: find.byType(Scrollable)).first;
 
   void resetFixture() {
     // Use the real service without starting its periodic delivery loop or
@@ -103,6 +107,21 @@ void main() {
     '390px EN/UR/AR at two text scales and automatic-to-manual offset',
     (tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      resetFixture();
+      await open(tester, ReaderLanguage.english);
+      final list = find.byKey(const PageStorageKey('prayer-settings-0'));
+      final context = tester.element(list);
+      PageStorage.of(context).writeState(context, 120.0);
+      await tester.tap(find.descendant(
+          of: find.byType(TabBar), matching: find.text('Azan')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(TabBar), matching: find.text('Times')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
       var checkedLayouts = 0;
       for (final language in [
         ReaderLanguage.english,
@@ -120,9 +139,12 @@ void main() {
           expect(service.settings.enabled, isFalse);
           expect(tester.takeException(), isNull);
 
+          await tester.tap(find.text(ReaderLocalization.instance.translate('Location & calculation')));
+          await tester.pumpAndSettle();
           await tester.scrollUntilVisible(
             find.text(t('Manual location')).hitTestable(),
             200,
+            scrollable: mainScroll(),
           );
           await tester.tap(find.text(t('Manual location')).hitTestable());
           await tester.pumpAndSettle();
@@ -136,10 +158,17 @@ void main() {
             'Alerts & audio',
             'Custom reminders',
           ]) {
+            final tab = label == 'Today’s prayer times' ? 'Times' : label == 'Alerts & audio' ? 'Azan' : 'More';
+            final tabFinder = find.descendant(of: find.byType(TabBar),
+                matching: find.text(ReaderLocalization.instance.translate(tab)));
+            await tester.ensureVisible(tabFinder);
+            await tester.tap(tabFinder);
+            await tester.pumpAndSettle();
             await tester.scrollUntilVisible(
               find.text(t(label)).hitTestable(),
               250,
-            );
+              scrollable: mainScroll(),
+          );
             await tester.pump();
             expect(
               tester.takeException(),
@@ -150,6 +179,7 @@ void main() {
           await tester.scrollUntilVisible(
             find.byIcon(Icons.add_rounded).hitTestable(),
             200,
+            scrollable: mainScroll(),
           );
           await tester.tap(find.byIcon(Icons.add_rounded).hitTestable());
           await tester.pumpAndSettle();
@@ -187,7 +217,8 @@ void main() {
         PrayerCalculator.zone(service.settings),
       );
       await open(tester, ReaderLanguage.english);
-      await tester.scrollUntilVisible(find.text('Fajr').hitTestable(), 220);
+      await tester.scrollUntilVisible(find.text('Fajr').hitTestable(), 220, scrollable: mainScroll(),
+          );
       await tester.ensureVisible(find.byIcon(Icons.tune_rounded).first);
       await tester.tap(find.byIcon(Icons.tune_rounded).hitTestable().first);
       await tester.pumpAndSettle();
@@ -198,7 +229,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.byType(DropdownButtonFormField<bool>));
+      await tester.tap(find.byType(ReaderSearchableDropdown<bool>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Manual').last);
       await tester.pumpAndSettle();
@@ -218,7 +249,90 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      {
+        resetFixture();
+        await finishServiceOperation(tester, service.updateSettings(
+          service.settings.copyWith(prayers: {
+            PrayerId.fajr: const PrayerRule(manualMinutes: 345),
+          }),
+        ));
+        await open(tester, ReaderLanguage.english);
+        await tester.scrollUntilVisible(find.text('Fajr').hitTestable(), 220,
+            scrollable: mainScroll());
+        final row = find.ancestor(of: find.text('Fajr'), matching: find.byType(Container)).first;
+        final context = tester.element(find.byType(PrayerSettingsScreen));
+        final manualLabel = const TimeOfDay(hour: 5, minute: 45).format(context);
+        expect(find.descendant(of: row, matching: find.text(manualLabel)), findsOneWidget);
+        expect(find.descendant(of: row, matching: find.text('Manual')), findsOneWidget);
+        expect(find.descendant(of: row, matching: find.text('Automatic')), findsNothing);
+        await tester.tap(find.descendant(of: find.byType(TabBar), matching: find.text('Azan')));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.byType(Slider).hitTestable(), 180,
+            scrollable: mainScroll());
+        final slider = find.byType(Slider).hitTestable();
+        expect(tester.widget<Slider>(slider).divisions, 100);
+        for (final value in [1.0, 0.0]) {
+          await tester.drag(slider, Offset(value == 1 ? 500 : -500, 0));
+          await tester.pumpAndSettle();
+          await finishServiceOperation(tester, service.refresh());
+          await tester.pumpAndSettle();
+          expect(service.settings.volume, value);
+          expect(find.text('${(value * 100).round()}%'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+      {
+        resetFixture();
+        final original = service.settings.location!;
+        await finishServiceOperation(tester, () async {
+          final saved = await service.updateSettings(service.settings.copyWith(
+            location: const PrayerLocation(label: 'Invalid zone', latitude: 24, longitude: 67, zone: 'Invalid/Zone'),
+          ));
+          expect(saved, isFalse);
+        }());
+        expect(service.settings.location, same(original));
+        expect(service.error, isNotNull);
+        expect(service.busy, isFalse);
+        await finishServiceOperation(tester, service.refresh());
+        expect(service.error, isNull);
+        expect(service.todayTimes.length, 5);
+        await finishServiceOperation(tester, () async {
+          expect(await service.updateSettings(service.settings.copyWith(location: prayerCities[1])), isTrue);
+        }());
+        expect(service.settings.location!.zone, prayerCities[1].zone);
+        expect(service.busy, isFalse);
+        expect(service.todayTimes.length, 5);
+      }
+      {
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        resetFixture();
+        final original = service.settings.location!;
+        await open(tester, ReaderLanguage.english);
+        await tester.tap(find.text('Location & calculation').first);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Manual location').hitTestable(), 180, scrollable: mainScroll());
+        await tester.tap(find.text('Manual location').hitTestable());
+        await tester.pumpAndSettle();
+        final fields = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField));
+        await tester.enterText(fields.at(1), 'NaN');
+        await tester.enterText(fields.at(2), '181');
+        await tester.enterText(fields.at(3), 'Invalid/Zone');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter latitude from -89 to 89.'), findsOneWidget);
+        expect(find.text('Enter longitude from -180 to 180.'), findsOneWidget);
+        expect(find.text('Enter a valid IANA time zone.'), findsOneWidget);
+        expect(service.settings.location, same(original));
+        expect(service.busy, isFalse);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
 }

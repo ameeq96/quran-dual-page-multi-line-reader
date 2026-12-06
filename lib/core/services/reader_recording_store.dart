@@ -5,7 +5,8 @@ import 'reader_recording_store_stub.dart'
     if (dart.library.html) 'reader_recording_store_web.dart'
     if (dart.library.io) 'reader_recording_store_io.dart' as lesson_platform;
 import 'reader_recording_store_stub.dart'
-    if (dart.library.html) 'reader_recording_store_web.dart' as platform;
+    if (dart.library.html) 'reader_recording_store_web.dart'
+    if (dart.library.io) 'reader_recording_store_io.dart' as platform;
 
 class ReaderRecordingFailure implements Exception {
   const ReaderRecordingFailure(this.message);
@@ -151,6 +152,10 @@ abstract class ReaderRecordingStore extends ChangeNotifier {
   Future<Uint8List> readBytes(String id) => Future.error(
       const ReaderRecordingFailure('Choose a lesson recording to read its audio.'));
   Future<void> play(String id);
+  Future<void> playFrom(String id, Duration position) => Future.error(
+      const ReaderRecordingFailure('Timestamp playback is unavailable on this device.'));
+  static bool validPlaybackPosition(ReaderLocalRecording recording, Duration position) =>
+      position.inMilliseconds >= 0 && position.inMilliseconds < recording.durationMillis;
   Future<void> compare(String first, String second);
   void stopPlayback();
 }

@@ -71,7 +71,7 @@ class QuranTextDataSource {
         headers: const <String, String>{'Accept': 'application/json'},
       ).timeout(_requestTimeout);
       if (response.statusCode == 200) {
-        return compute(_decodeTextPayload, response.body);
+        return await compute(_decodeTextPayload, response.body);
       }
       throw StateError(
         'Admin dataset "text_pages" request failed with status ${response.statusCode}.',
@@ -79,7 +79,7 @@ class QuranTextDataSource {
     } catch (_) {
       try {
         final payload = await rootBundle.loadString(_bundledTextPagesAssetPath);
-        return compute(_decodeTextPayload, payload);
+        return await compute(_decodeTextPayload, payload);
       } catch (_) {
         throw StateError('Unable to load text pages from API or local assets.');
       }

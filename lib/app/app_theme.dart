@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'reader_localization.dart';
+
 /// Brand decoration tokens that Material's [ColorScheme] has no slot for:
 /// the emerald hero gradient, the gold accent and the soft shadow ramp.
 @immutable
@@ -125,26 +127,127 @@ abstract final class AppTheme {
   /// Humanist text face for body copy and labels.
   static const String bodyFontFamily = 'WorkSans';
 
+  /// Nastaliq face for Urdu interface text.
+  static const String urduFontFamily = 'NotoNastaliqUrdu';
+
+  /// Naskh face for Arabic interface text.
+  static const String arabicFontFamily = 'NotoNaskhArabic';
+
+  /// For Quranic and other source-Arabic text (verses, duas, letters). An
+  /// empty fallback list overrides the interface script faces, so that text
+  /// stays on the platform's own Arabic font exactly as it was before the
+  /// interface fonts were bundled.
+  static const List<String> sourceArabicFontFallback = <String>[];
+
+  /// Script faces tried after the Latin brand faces for the current interface
+  /// language. English and Roman Urdu keep the platform fallback.
+  static List<String>? get scriptFontFallback =>
+      switch (ReaderLocalization.instance.language) {
+        ReaderLanguage.urdu => const [urduFontFamily, arabicFontFamily],
+        ReaderLanguage.arabic => const [arabicFontFamily],
+        _ => null,
+      };
+
+  /// Line-height multiplier for text set in the current interface language.
+  /// Nastaliq needs far more vertical room than Latin; pass the Latin value
+  /// a widget would otherwise hard-code and get a safe one back.
+  static double? scriptLineHeight(double? latin) =>
+      switch (ReaderLocalization.instance.language) {
+        ReaderLanguage.urdu =>
+          latin == null ? null : (latin + 0.45).clamp(1.6, 2.0),
+        ReaderLanguage.arabic =>
+          latin == null ? null : (latin + 0.1).clamp(1.4, 1.7),
+        _ => latin,
+      };
+
+  /// Line height for single-line labels stacked inside a fixed-height bar,
+  /// where the roomy [scriptLineHeight] would not fit. Null (keep the
+  /// style's own height) for Latin interfaces.
+  static double? get scriptCompactLineHeight =>
+      switch (ReaderLocalization.instance.language) {
+        ReaderLanguage.urdu => 1.45,
+        ReaderLanguage.arabic => 1.3,
+        _ => null,
+      };
+
+  /// Leading for the title of an emerald page header in the current
+  /// interface language. Headers hold one short title, so Urdu can sit a
+  /// little tighter than running text without lines touching. Null keeps
+  /// the text theme's own height.
+  static double? get heroTitleLineHeight =>
+      ReaderLocalization.instance.language == ReaderLanguage.urdu ? 1.5 : null;
+
+  /// Leading for the supporting line under a page header title.
+  static double? get heroBodyLineHeight =>
+      ReaderLocalization.instance.language == ReaderLanguage.urdu ? 1.7 : null;
+
+  /// Letter spacing for text in the current interface language. Tracking
+  /// pulls Arabic-script letters apart at their joins, so Urdu and Arabic
+  /// always get zero.
+  static double scriptLetterSpacing(double latin) =>
+      switch (ReaderLocalization.instance.language) {
+        ReaderLanguage.urdu || ReaderLanguage.arabic => 0,
+        _ => latin,
+      };
+
+  /// Adapts a Latin-tuned text theme to the script of the interface language.
+  static TextTheme _scriptTextTheme(TextTheme theme) {
+    final language = ReaderLocalization.instance.language;
+    if (language != ReaderLanguage.urdu && language != ReaderLanguage.arabic) {
+      return theme;
+    }
+    final urdu = language == ReaderLanguage.urdu;
+    // Letter spacing breaks cursive joins, so it is always zero here.
+    TextStyle? adapt(TextStyle? style, double urduHeight, double arabicHeight) =>
+        style?.copyWith(
+          letterSpacing: 0,
+          height: urdu ? urduHeight : arabicHeight,
+        );
+    return theme.copyWith(
+      displayLarge: adapt(theme.displayLarge, 1.6, 1.4),
+      displayMedium: adapt(theme.displayMedium, 1.6, 1.4),
+      displaySmall: adapt(theme.displaySmall, 1.6, 1.4),
+      headlineLarge: adapt(theme.headlineLarge, 1.6, 1.4),
+      headlineMedium: adapt(theme.headlineMedium, 1.6, 1.4),
+      headlineSmall: adapt(theme.headlineSmall, 1.65, 1.45),
+      titleLarge: adapt(theme.titleLarge, 1.7, 1.45),
+      titleMedium: adapt(theme.titleMedium, 1.75, 1.5),
+      titleSmall: adapt(theme.titleSmall, 1.75, 1.5),
+      bodyLarge: adapt(theme.bodyLarge, 2.0, 1.65),
+      bodyMedium: adapt(theme.bodyMedium, 2.0, 1.6),
+      bodySmall: adapt(theme.bodySmall, 2.0, 1.6),
+      labelLarge: adapt(theme.labelLarge, 1.7, 1.5),
+      labelMedium: adapt(theme.labelMedium, 1.7, 1.5),
+      labelSmall: adapt(theme.labelSmall, 1.7, 1.5),
+    );
+  }
+
+  static final _themeCache = <(Brightness, bool, bool, ReaderLanguage), ThemeData>{};
+
   static ThemeData light({
     bool highContrast = false,
     bool largerText = false,
   }) {
-    return _theme(
+    return _themeCache.putIfAbsent(
+      (Brightness.light, highContrast, largerText, ReaderLocalization.instance.language),
+      () => _theme(
       seed: const Color(0xFF0E4A3B),
       brightness: Brightness.light,
-      scaffoldColor: const Color(0xFFF7F4EB),
-      surfaceColor: const Color(0xFFFFFDF8),
+      scaffoldColor: Colors.white,
+      surfaceColor: Colors.white,
       dividerColor: const Color(0xFFE7E1D3),
       highContrast: highContrast,
       largerText: largerText,
-    );
+    ));
   }
 
   static ThemeData dark({
     bool highContrast = false,
     bool largerText = false,
   }) {
-    return _theme(
+    return _themeCache.putIfAbsent(
+      (Brightness.dark, highContrast, largerText, ReaderLocalization.instance.language),
+      () => _theme(
       seed: const Color(0xFF8ED3B5),
       brightness: Brightness.dark,
       scaffoldColor: const Color(0xFF0B1512),
@@ -152,7 +255,7 @@ abstract final class AppTheme {
       dividerColor: const Color(0xFF2A3D35),
       highContrast: highContrast,
       largerText: largerText,
-    );
+    ));
   }
 
   static ThemeData _theme({
@@ -224,11 +327,11 @@ abstract final class AppTheme {
         : dividerColor;
 
     final decor = AppDecor(
-      heroStart: isDark ? const Color(0xFF17574A) : const Color(0xFF14604C),
-      heroEnd: isDark ? const Color(0xFF0C2A23) : const Color(0xFF0A3329),
-      onHero: const Color(0xFFF8F1DE),
-      gold: const Color(0xFFE6C580),
-      onGold: const Color(0xFF10382D),
+      heroStart: isDark ? const Color(0xFF17574A) : Colors.white,
+      heroEnd: isDark ? const Color(0xFF0C2A23) : Colors.white,
+      onHero: isDark ? const Color(0xFFF8F1DE) : const Color(0xFF1B2F28),
+      gold: isDark ? const Color(0xFFE6C580) : const Color(0xFF8A6427),
+      onGold: isDark ? const Color(0xFF10382D) : Colors.white,
       cardShadow: highContrast
           ? const <BoxShadow>[]
           : <BoxShadow>[
@@ -284,14 +387,16 @@ abstract final class AppTheme {
       dividerColor: effectiveDivider,
       splashFactory: InkSparkle.splashFactory,
       visualDensity: VisualDensity.standard,
-      // Work Sans for reading text; scripts it lacks (Arabic, Urdu) fall
-      // back to the platform font automatically.
+      // Work Sans for reading text. It has no Arabic-script glyphs, so Urdu
+      // and Arabic interfaces fall back to the bundled Nastaliq / Naskh
+      // faces; other languages keep the platform fallback.
       fontFamily: bodyFontFamily,
+      fontFamilyFallback: scriptFontFallback,
       extensions: <ThemeExtension<dynamic>>[decor],
     );
 
     final base = baseTheme.textTheme;
-    final textTheme = base.copyWith(
+    final textTheme = _scriptTextTheme(base.copyWith(
       displaySmall: base.displaySmall?.copyWith(
         fontFamily: displayFontFamily,
         fontWeight: FontWeight.w700,
@@ -332,14 +437,14 @@ abstract final class AppTheme {
         fontWeight: FontWeight.w600,
         letterSpacing: 0,
         height: 1.3,
-        fontSize: (base.titleMedium?.fontSize ?? 16) * scale,
+        fontSize: 18 * scale,
       ),
       titleSmall: base.titleSmall?.copyWith(
         fontFamily: displayFontFamily,
         fontWeight: FontWeight.w600,
         letterSpacing: 0,
         height: 1.3,
-        fontSize: (base.titleSmall?.fontSize ?? 14) * scale,
+        fontSize: 16 * scale,
       ),
       bodyLarge: base.bodyLarge?.copyWith(
         height: 1.5,
@@ -349,12 +454,12 @@ abstract final class AppTheme {
       bodyMedium: base.bodyMedium?.copyWith(
         height: 1.45,
         letterSpacing: 0,
-        fontSize: (base.bodyMedium?.fontSize ?? 14) * scale,
+        fontSize: 16 * scale,
       ),
       bodySmall: base.bodySmall?.copyWith(
         height: 1.45,
         letterSpacing: 0,
-        fontSize: (base.bodySmall?.fontSize ?? 12) * scale,
+        fontSize: 14 * scale,
       ),
       labelLarge: base.labelLarge?.copyWith(
         fontWeight: FontWeight.w600,
@@ -364,14 +469,14 @@ abstract final class AppTheme {
       labelMedium: base.labelMedium?.copyWith(
         fontWeight: FontWeight.w600,
         letterSpacing: 0.1,
-        fontSize: (base.labelMedium?.fontSize ?? 12) * scale,
+        fontSize: 14 * scale,
       ),
       labelSmall: base.labelSmall?.copyWith(
         fontWeight: FontWeight.w600,
         letterSpacing: 0.2,
-        fontSize: (base.labelSmall?.fontSize ?? 11) * scale,
+        fontSize: 12 * scale,
       ),
-    );
+    ));
 
     final fieldFillColor = isDark
         ? colorScheme.surfaceContainerLow
@@ -383,7 +488,7 @@ abstract final class AppTheme {
       borderRadius: BorderRadius.circular(AppRadii.md),
     );
     const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 14);
-    const buttonMinSize = Size(48, 48);
+    const buttonMinSize = Size(52, 52);
 
     return baseTheme.copyWith(
       textTheme: textTheme,
@@ -403,9 +508,10 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
+        toolbarHeight: ReaderLocalization.instance.language == ReaderLanguage.urdu ? 72 : 64,
         iconTheme: IconThemeData(color: colorScheme.onSurface),
         actionsIconTheme: IconThemeData(color: colorScheme.onSurface),
-        titleTextStyle: textTheme.titleLarge?.copyWith(
+        titleTextStyle: textTheme.titleMedium?.copyWith(
           color: colorScheme.onSurface,
         ),
       ),
@@ -427,7 +533,7 @@ abstract final class AppTheme {
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        margin: EdgeInsets.zero,
+        margin: const EdgeInsets.only(bottom: 12),
         color: colorScheme.surface,
         surfaceTintColor: Colors.transparent,
         shadowColor: colorScheme.shadow.withValues(alpha: 0.12),
@@ -656,6 +762,7 @@ abstract final class AppTheme {
         unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
       ),
       tabBarTheme: TabBarThemeData(
+        tabAlignment: TabAlignment.start,
         dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.label,
         indicatorColor: colorScheme.primary,

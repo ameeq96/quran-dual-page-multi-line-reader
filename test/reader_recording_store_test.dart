@@ -23,6 +23,12 @@ void main() {
     expect(restored.durationMillis, 2500);
     expect(restored.createdAt.isUtc, isTrue);
   });
+  test('timestamp playback cannot seek to a negative offset or the end of a clip',() {
+    expect(ReaderRecordingStore.validPlaybackPosition(valid,Duration.zero),isTrue);
+    expect(ReaderRecordingStore.validPlaybackPosition(valid,const Duration(milliseconds:2499)),isTrue);
+    expect(ReaderRecordingStore.validPlaybackPosition(valid,const Duration(milliseconds:2500)),isFalse);
+    expect(ReaderRecordingStore.validPlaybackPosition(valid,const Duration(milliseconds:-1)),isFalse);
+  });
   test(
       'unsafe MIME, invalid reference and unbounded audio metadata are rejected',
       () {

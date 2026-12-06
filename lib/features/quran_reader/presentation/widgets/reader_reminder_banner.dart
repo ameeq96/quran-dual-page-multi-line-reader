@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -63,7 +64,7 @@ class ReaderReminderBanner extends StatelessWidget {
                             ),
                           ),
                           IconButton(
-                            onPressed: service.dismissInAppReminder,
+                            onPressed: ReaderAnalyticsService.instance.action('reader_reminder_banner.on_pressed', service.dismissInAppReminder),
                             tooltip: tr(context, 'Dismiss reminder'),
                             color: theme.colorScheme.onPrimaryContainer,
                             icon: const Icon(Icons.close_rounded),

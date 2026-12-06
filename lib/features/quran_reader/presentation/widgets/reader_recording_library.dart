@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -120,18 +121,18 @@ class _ReaderRecordingSaveControlsState
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 10, runSpacing: 8, children: [
             FilledButton.tonalIcon(
-                onPressed: !_store.supported ||
+                onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.save', !_store.supported ||
                         _saving ||
                         widget.capture.isBusy ||
                         !widget.capture.hasRecording ||
                         _savedRevision == widget.capture.recordingRevision
                     ? null
-                    : _save,
+                    : _save),
                 icon: const Icon(Icons.save_outlined),
                 label:
                     Text(tr(context, _saving ? 'Saving…' : 'Save recording'))),
             OutlinedButton.icon(
-                onPressed: _saving || widget.capture.isBusy
+                onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed', _saving || widget.capture.isBusy
                     ? null
                     : () async {
                         if (widget.capture.isPlaying) {
@@ -141,7 +142,7 @@ class _ReaderRecordingSaveControlsState
                         Navigator.of(context).push(MaterialPageRoute<void>(
                             builder: (_) => ReaderRecordingLibraryScreen(
                                 profileId: _profileId)));
-                      },
+                      }),
                 icon: const Icon(Icons.library_music_outlined),
                 label: Text(tr(context, 'My recordings'))),
           ]),
@@ -205,13 +206,13 @@ class _RecordingSaveDialogState extends State<_RecordingSaveDialog> {
                 ]))),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_2', () => Navigator.of(context).pop()),
               child: Text(tr(context, 'Cancel'))),
           FilledButton(
-              onPressed: () => Navigator.of(context).pop((
+              onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_3', () => Navigator.of(context).pop((
                     label: _label.text.trim(),
                     reference: _reference.text.trim()
-                  )),
+                  ))),
               child: Text(tr(context, 'Save'))),
         ],
       );
@@ -274,10 +275,10 @@ class _ReaderRecordingLibraryScreenState
                       : recording.label),
                   actions: [
                     TextButton(
-                        onPressed: () => Navigator.of(context).pop(false),
+                        onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_4', () => Navigator.of(context).pop(false)),
                         child: Text(tr(context, 'Cancel'))),
                     FilledButton(
-                        onPressed: () => Navigator.of(context).pop(true),
+                        onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_5', () => Navigator.of(context).pop(true)),
                         child: Text(tr(context, 'Delete'))),
                   ],
                 )) ??
@@ -311,21 +312,21 @@ class _ReaderRecordingLibraryScreenState
                 Wrap(spacing: 10, runSpacing: 8, children: [
                   OutlinedButton.icon(
                       onPressed:
-                          _store.busy ? null : () => _run(_store.refresh),
+                          ReaderAnalyticsService.instance.action('reader_recording_library.run', _store.busy ? null : () => _run(_store.refresh)),
                       icon: const Icon(Icons.refresh_rounded),
                       label: Text(tr(context, 'Refresh'))),
                   FilledButton.tonalIcon(
-                      onPressed: _store.busy || _selected.length != 2
+                      onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.run_2', _store.busy || _selected.length != 2
                           ? null
                           : () => _run(() {
                                 final ids = _selected.toList();
                                 return _store.compare(ids[0], ids[1]);
-                              }),
+                              })),
                       icon: const Icon(Icons.compare_arrows_rounded),
                       label: Text(tr(context, 'Compare selected recordings'))),
                   if (_store.playingId != null)
                     OutlinedButton.icon(
-                        onPressed: _store.stopPlayback,
+                        onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_6', _store.stopPlayback),
                         icon: const Icon(Icons.stop_rounded),
                         label: Text(tr(context, 'Stop playback'))),
                 ]),
@@ -366,7 +367,7 @@ class _ReaderRecordingLibraryScreenState
                                       ? tr(context, 'Surah not specified')
                                       : recording.reference),
                                   value: _selected.contains(recording.id),
-                                  onChanged: _store.busy ||
+                                  onChanged: ReaderAnalyticsService.instance.change('reader_recording_library.on_changed', _store.busy ||
                                           !_selected.contains(recording.id) &&
                                               _selected.length >= 2
                                       ? null
@@ -378,23 +379,23 @@ class _ReaderRecordingLibraryScreenState
                                               _selected.remove(recording.id);
                                             }
                                           });
-                                        }),
+                                        })),
                               Text(
                                   '${MaterialLocalizations.of(context).formatShortDate(recording.createdAt.toLocal())} · '
                                   '${TimeOfDay.fromDateTime(recording.createdAt.toLocal()).format(context)} · '
                                   '${(recording.durationMillis / 1000).toStringAsFixed(1)} s'),
                               Wrap(spacing: 10, children: [
                                 TextButton.icon(
-                                    onPressed: _store.busy
+                                    onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.run_3', _store.busy
                                         ? null
                                         : () => _run(
-                                            () => _store.play(recording.id)),
+                                            () => _store.play(recording.id))),
                                     icon: const Icon(Icons.play_arrow_rounded),
                                     label: Text(tr(context, 'Play recording'))),
                                 TextButton.icon(
-                                    onPressed: _store.busy
+                                    onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.delete', _store.busy
                                         ? null
-                                        : () => _delete(recording),
+                                        : () => _delete(recording)),
                                     icon: const Icon(
                                         Icons.delete_outline_rounded),
                                     label: Text(tr(context, 'Delete'))),

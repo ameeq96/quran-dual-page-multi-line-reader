@@ -291,6 +291,7 @@ class QuranAssetResolver {
     void Function(double progress)? onProgress,
     void Function(QuranPackTransferProgress)? onTransferProgress,
     CancelToken? cancelToken,
+    bool repair = false,
   }) async {
     await _loadZipCatalog();
     final zipPack = _zipCatalogByEdition[edition];
@@ -300,6 +301,7 @@ class QuranAssetResolver {
         onProgress: onProgress,
       onTransferProgress: onTransferProgress,
         cancelToken: cancelToken,
+        repair: repair,
       );
       _downloadedZipPacksByEdition[edition] =
           downloadedPack.toRemoteAssetPack();
@@ -330,6 +332,14 @@ class QuranAssetResolver {
 
   Future<void> discardPartialOfflinePack(MushafEdition edition) =>
       _offlinePackService.discardPartialOfflinePack(edition);
+
+  Future<int?> estimateDownloadBytes(MushafEdition edition) async {
+    await _loadZipCatalog();
+    final pack = _zipCatalogByEdition[edition];
+    return pack == null ? null : _offlinePackService.estimateDownloadBytes(pack);
+  }
+
+  Future<void> clearCompletedArchiveCache() => _offlinePackService.clearCompletedArchiveCache();
 
   Future<QuranPackStorageInfo> offlinePackStorageInfo() =>
       _offlinePackService.offlinePackStorageInfo();
@@ -370,6 +380,11 @@ class QuranAssetResolver {
         .map((edition) => _zipCatalogByEdition[edition])
         .whereType<QuranZipAssetPack>()
         .toList(growable: false);
+  }
+
+  Future<void> reloadLocalPackIndex() async {
+    await _loadDownloadedZipPacks();
+    _rebuildActivePacks();
   }
 
   Future<void> _loadDownloadedZipPacks() async {

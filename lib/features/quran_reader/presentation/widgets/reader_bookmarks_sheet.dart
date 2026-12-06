@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -6,6 +7,41 @@ import '../controllers/quran_reader_controller.dart';
 import 'app_motion.dart';
 import 'app_page_header.dart';
 import 'reader_sheet_frame.dart';
+
+Future<String?> showReaderBookmarkFolderDialog(BuildContext context, QuranReaderController controller) async {
+  final input = TextEditingController();
+  String? error;
+  var saving = false;
+  try {
+    return await showDialog<String>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        scrollable: true,
+        title: Text(tr(context, 'New bookmark folder')),
+        content: TextField(controller: input, autofocus: true, maxLength: 40,
+          decoration: InputDecoration(labelText: tr(context, 'Folder name'), errorText: error)),
+        actions: [
+          TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_bookmarks_sheet.on_pressed', saving ? null : () => Navigator.pop(dialogContext)), child: Text(tr(context, 'Cancel'))),
+          FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_bookmarks_sheet.create_bookmark_folder', saving ? null : () async {
+            final name = input.text.trim();
+            if (name.isEmpty || name.length > 40) {
+              update(() => error = tr(context, 'Use a name of 1–40 characters.'));
+              return;
+            }
+            update(() { saving = true; error = null; });
+            try {
+              await controller.createBookmarkFolder(name);
+              if (!dialogContext.mounted) return;
+              final saved = controller.bookmarkFolders.firstWhere((folder) => folder.toLowerCase() == name.toLowerCase());
+              Navigator.pop(dialogContext, saved);
+            } catch (_) {
+              if (dialogContext.mounted) update(() { saving = false; error = tr(context, 'Unable to save folder.'); });
+            }
+          }), child: Text(tr(context, 'Create folder'))),
+        ],
+      ),
+    ));
+  } finally { input.dispose(); }
+}
 
 Future<void> showReaderBookmarksSheet(
   BuildContext context, {
@@ -57,7 +93,7 @@ class ReaderBookmarksContent extends StatelessWidget {
         final theme = Theme.of(context);
         final bookmarksByFolder = controller.bookmarksByFolder;
         final visibleFolders = bookmarksByFolder.entries
-            .where((entry) => entry.value.isNotEmpty)
+            .where((entry) => entry.value.isNotEmpty || controller.customBookmarkFolders.contains(entry.key))
             .toList(growable: false);
 
         return SafeArea(
@@ -90,6 +126,11 @@ class ReaderBookmarksContent extends StatelessWidget {
                   compact: showHandle,
                   onBack: onBack,
                 ),
+                const SizedBox(height: 12),
+                Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
+                  onPressed: ReaderAnalyticsService.instance.action('reader_bookmarks_sheet.on_pressed_2', () => showReaderBookmarkFolderDialog(context, controller)),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: Text(tr(context, 'New bookmark folder')))),
                 const SizedBox(height: 18),
                 if (visibleFolders.isEmpty && controller.favoritePages.isEmpty)
                   AppStagger(
@@ -123,14 +164,14 @@ class ReaderBookmarksContent extends StatelessWidget {
                           children: controller.favoritePages.map((pageNumber) {
                             return ActionChip(
                               label: Text(tr(context, 'Page $pageNumber')),
-                              onPressed: () async {
+                              onPressed: ReaderAnalyticsService.instance.action('reader_bookmarks_sheet.jump_to_page', () async {
                                 if (onSelectPage != null) {
                                   await onSelectPage!(pageNumber);
                                 } else {
                                   Navigator.of(context).pop();
                                   await controller.jumpToPage(pageNumber);
                                 }
-                              },
+                              }),
                             );
                           }).toList(growable: false),
                         ),
@@ -154,6 +195,7 @@ class ReaderBookmarksContent extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 12),
+                          if (entry.value.isEmpty) Text(tr(context, 'Choose this folder when saving a bookmark.')),
                           Wrap(
                             spacing: 10,
                             runSpacing: 10,
@@ -166,7 +208,7 @@ class ReaderBookmarksContent extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                onPressed: () async {
+                                onPressed: ReaderAnalyticsService.instance.action('reader_bookmarks_sheet.jump_to_page_2', () async {
                                   if (onSelectPage != null) {
                                     await onSelectPage!(bookmark.pageNumber);
                                   } else {
@@ -175,7 +217,7 @@ class ReaderBookmarksContent extends StatelessWidget {
                                       bookmark.pageNumber,
                                     );
                                   }
-                                },
+                                }),
                               );
                             }).toList(growable: false),
                           ),

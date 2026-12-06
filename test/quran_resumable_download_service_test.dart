@@ -61,6 +61,17 @@ void main() {
     return bytes;
   }
 
+  test('download size preview uses HEAD without downloading the archive', () async {
+    final methods = <String>[];
+    respond = (request) async { methods.add(request.method); request.response.headers.contentLength = payload.length; await request.response.close(); };
+    final offline = QuranOfflinePackService(dio: dio, documentsDirectory: root, temporaryDirectory: root);
+    expect(await offline.estimateDownloadBytes(pack), payload.length);
+    expect(methods, ['HEAD']); expect(await archive.exists(), isFalse);
+    respond = (request) async { request.response.statusCode = 405; await request.response.close(); };
+    expect(await offline.estimateDownloadBytes(pack), isNull);
+    offline.dispose();
+  });
+
   test('pause persists partial bytes and resume sends Range with If-Range', () async {
     final saved = await pause();
     final partials = await service.loadPartials(root);

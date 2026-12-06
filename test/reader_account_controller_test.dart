@@ -50,6 +50,62 @@ void main() {
     fixture.controller.dispose();
     await Future<void>.delayed(Duration.zero);
   });
+  ReaderReadingToolsBackup tools(int milliseconds, String folder) => ReaderReadingToolsBackup(
+    readingTime: {'2026-11-24': milliseconds}, bookmarkFolders: [folder],
+    surahRevisions: [ReaderSurahRevision(chapterId: 2, intervalDays: 7, dueDate: DateTime(2026, 12, 1))]);
+
+  Future<void> restoreTools(ReaderReadingToolsBackup value) async {
+    final backup = jsonDecode(fixture.controller.buildStateBackupJson()) as Map<String, dynamic>;
+    backup['readingTools'] = value.toJson();
+    await fixture.controller.restoreStateBackupJson(jsonEncode(backup));
+  }
+
+  test('local backup round-trips reading time, custom folders and Surah schedules', () async {
+    final expected = tools(125000, 'My daily pages');
+    await restoreTools(expected);
+    expect(fixture.controller.readingTime, expected.readingTime);
+    expect(fixture.controller.customBookmarkFolders, expected.bookmarkFolders);
+    expect(fixture.controller.surahRevisions.single.toJson(), expected.surahRevisions.single.toJson());
+    expect(await fixture.preferences.loadReadingTime(), expected.readingTime);
+    expect(await fixture.preferences.loadBookmarkFolders(), expected.bookmarkFolders);
+    final exported = jsonDecode(fixture.controller.buildStateBackupJson()) as Map<String, dynamic>;
+    expect(exported['readingTools'], expected.toJson());
+    expect(exported['formatVersion'], 2);
+  });
+
+  test('an older backup preserves newer local reading tools', () async {
+    final original = jsonDecode(fixture.controller.buildStateBackupJson()) as Map<String, dynamic>;
+    original.remove('readingTools');
+    await restoreTools(tools(62000, 'Keep this folder'));
+    await fixture.controller.restoreStateBackupJson(jsonEncode(original));
+    expect(fixture.controller.readingTime, {'2026-11-24': 62000});
+    expect(fixture.controller.customBookmarkFolders, ['Keep this folder']);
+    expect(fixture.controller.surahRevisions.single.chapterId, 2);
+  });
+
+  test('invalid reading tools are rejected before any reader data changes', () async {
+    final backup = jsonDecode(fixture.controller.buildStateBackupJson()) as Map<String, dynamic>;
+    backup['readingTools'] = {'version': 1, 'readingTimeMilliseconds': {'2026-11-24': -1},
+      'customBookmarkFolders': [], 'surahRevisions': []};
+    await expectLater(fixture.controller.restoreStateBackupJson(jsonEncode(backup)), throwsFormatException);
+    expect(fixture.controller.noteForPage(1), 'original local note');
+    expect(fixture.controller.readingTime, isEmpty);
+    expect(await fixture.preferences.loadReadingTime(), isEmpty);
+  });
+
+  test('failed reading-tools persistence rolls back the existing reader state too', () async {
+    await restoreTools(tools(3000, 'Original folder'));
+    final backup = jsonDecode(fixture.controller.buildStateBackupJson()) as Map<String, dynamic>;
+    backup['readingTools'] = tools(9000, 'Replacement folder').toJson();
+    backup['editionPageNotes'] = {'16_lines': {'1': 'replacement note'}};
+    fixture.preferences.failReadingToolRestores = 1;
+    await expectLater(fixture.controller.restoreStateBackupJson(jsonEncode(backup)), throwsStateError);
+    expect(fixture.controller.noteForPage(1), 'original local note');
+    expect(fixture.controller.readingTime, {'2026-11-24': 3000});
+    expect(fixture.controller.customBookmarkFolders, ['Original folder']);
+    expect(await fixture.preferences.loadBookmarkFolders(), ['Original folder']);
+  });
+
   test('concurrent favorite removals keep both removals after restore-point writes', () async {
     await fixture.controller.toggleFavoritePage(1);
     await fixture.controller.toggleFavoritePage(2);
@@ -263,6 +319,16 @@ class _Preferences extends ReaderPreferences {
   Completer<void>? identitySaveEntered;
   Completer<void>? _identityRelease;
   int failIdentityWrites = 0;
+  int failReadingToolRestores = 0;
+  @override
+  Future<void> restoreReadingTools(ReaderReadingToolsBackup tools) async {
+    if (failReadingToolRestores > 0) {
+      failReadingToolRestores--;
+      throw StateError('Test reading tools storage failure');
+    }
+    await super.restoreReadingTools(tools);
+  }
+
 
   void holdNextIdentitySave() {
     identitySaveEntered = Completer<void>();

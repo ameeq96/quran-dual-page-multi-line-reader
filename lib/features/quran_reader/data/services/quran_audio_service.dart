@@ -1,3 +1,5 @@
+import 'package:audio_session/audio_session.dart';
+import 'quran_juz_audio.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,8 +19,34 @@ class QuranAudioService {
   QuranAudioService({
     AudioPlayer? player,
     http.Client? client,
-  })  : _player = player ?? AudioPlayer(),
-        _client = client ?? http.Client();
+    Stream<void>? interruptionEvents,
+  })  : _player = player ?? AudioPlayer(handleInterruptions: false, audioLoadConfiguration: const AudioLoadConfiguration(
+          androidLoadControl: AndroidLoadControl(maxBufferDuration: Duration(seconds: 90),
+            backBufferDuration: Duration(seconds: 10)))),
+        _client = client ?? http.Client() {
+    if (interruptionEvents != null) {
+      _interruptionSubscriptions.add(interruptionEvents.listen((_) => _pauseForInterruption()));
+    } else if (player == null) {
+      unawaited(_connectInterruptions());
+    }
+  }
+  bool _disposed = false;
+  final List<StreamSubscription<dynamic>> _interruptionSubscriptions = [];
+  Future<void> _connectInterruptions() async {
+    try {
+      final session = await AudioSession.instance;
+      if (_disposed) return;
+      _interruptionSubscriptions.add(session.interruptionEventStream.listen((event) {
+        if (event.begin) _pauseForInterruption();
+      }));
+      _interruptionSubscriptions.add(session.becomingNoisyEventStream.listen((_) => _pauseForInterruption()));
+      await session.configure(const AudioSessionConfiguration.speech());
+    } catch (_) { /* Browser or device audio-session events may be unavailable. */ }
+  }
+  void _pauseForInterruption() {
+    if (_disposed) return;
+    unawaited(pause().catchError((Object _) {}));
+  }
 
   final AudioPlayer _player;
   final http.Client _client;
@@ -26,10 +54,120 @@ class QuranAudioService {
   Stream<String> get playbackErrors => _playbackErrors.stream;
   List<QuranReciter>? _recitersCache;
   final Map<String, _QuranChapterAudio> _chapterAudioCache = {};
+  final Map<String, Future<_QuranChapterAudio>> _chapterAudioRequests = {};
   List<Map<String, dynamic>> _currentTimings = const [];
   int? loadedReciterId;
   int? loadedChapterId;
   static int _downloadSequence = 0;
+  StreamSubscription<int?>? _offlineQueueSubscription;
+  int _offlineQueueSession = 0;
+  double get playbackSpeed => _player.speed;
+  Future<void> setPlaybackSpeed(double speed) async {
+    if (![0.5, 0.75, 1.0, 1.25, 1.5].contains(speed)) throw ArgumentError('Invalid recitation speed.');
+    await _player.setSpeed(speed);
+  }
+  Future<void> _clearOfflineQueue() async {
+    _offlineQueueSession++;
+    QuranJuzPlayback.set(this, null);
+    await _offlineQueueSubscription?.cancel();
+    _offlineQueueSubscription = null;
+  }
+  Future<void> playOfflineQueue({required int reciterId, required String reciterName,
+    required List<({int chapterId, String chapterName})> chapters,
+    void Function(int chapterId)? onChapterChanged}) async {
+    if (reciterId < 1 || chapters.isEmpty || chapters.length > 114 ||
+        chapters.any((c) => c.chapterId < 1 || c.chapterId > 114) ||
+        chapters.map((c) => c.chapterId).toSet().length != chapters.length) throw ArgumentError('Choose valid downloaded Surahs.');
+    final generation = ++_sourceGeneration;
+    await _clearOfflineQueue();
+    final session = _offlineQueueSession;
+    await _practice?.cancel();
+    final sources = <AudioSource>[];
+    final timings = <List<Map<String, dynamic>>>[];
+    for (final chapter in chapters) {
+      final path = await localFilePathForChapter(reciterId: reciterId, chapterId: chapter.chapterId);
+      if (generation != _sourceGeneration) return;
+      if (path == null) throw StateError('Download all selected recitations first.');
+      timings.add(await _loadSavedTimings(reciterId, chapter.chapterId));
+      sources.add(AudioSource.uri(kIsWeb ? Uri.parse(path) : Uri.file(path), tag: MediaItem(
+        id: 'quran-$reciterId-${chapter.chapterId}', album: 'Quran Pak 16 Line: Dual Page',
+        title: chapter.chapterName, artist: reciterName,
+        extras: {'reciterId': reciterId, 'chapterId': chapter.chapterId, 'offline': true})));
+    }
+    if (generation != _sourceGeneration) return;
+    void select(int? index) {
+      if (session != _offlineQueueSession || index == null || index < 0 || index >= chapters.length) return;
+      loadedReciterId = reciterId; loadedChapterId = chapters[index].chapterId;
+      _currentTimings = timings[index];
+      if (_practice?.active ?? false) unawaited(_practice!.cancel());
+      onChapterChanged?.call(chapters[index].chapterId);
+    }
+    _offlineQueueSubscription = _player.currentIndexStream.listen(select);
+    try {
+      await _player.setAudioSource(ConcatenatingAudioSource(children: sources), initialIndex: 0, initialPosition: Duration.zero);
+    } catch (_) {
+      if (session == _offlineQueueSession) await _clearOfflineQueue();
+      rethrow;
+    }
+    if (generation != _sourceGeneration || session != _offlineQueueSession) return;
+    select(_player.currentIndex ?? 0);
+    _startPlayback();
+  }
+  Future<void> playJuz({required int juz, required int reciterId, required String reciterName,
+    required String Function(int) chapterName, void Function(int)? onChapterChanged}) async {
+    if (reciterId<1 || juz<1 || juz>30) throw ArgumentError('Choose a valid Qari and Sipara.');
+    final generation=++_sourceGeneration;
+    await _clearOfflineQueue();
+    final session=_offlineQueueSession;
+    await _practice?.cancel();
+    if (generation!=_sourceGeneration) return;
+    await _player.pause();
+    final ranges=await QuranJuzAudio.ranges(juz);
+    final sources=<AudioSource>[];
+    final clips=<({Duration start, Duration? end, List<Map<String,dynamic>> timings})>[];
+    for (var offset=0; offset<ranges.length; offset+=4) {
+      if (generation!=_sourceGeneration) return;
+      final batch=await Future.wait(ranges.skip(offset).take(4).map((range) async {
+        final path=await localFilePathForChapter(reciterId:reciterId,chapterId:range.chapterId);
+        var timings=await _loadSavedTimings(reciterId, range.chapterId);
+        _QuranChapterAudio? remote;
+        if (path==null || timings.isEmpty) {
+          remote=await _loadChapterAudio(reciterId:reciterId,chapterId:range.chapterId);
+          timings=remote.timings;
+        }
+        final clip=range.clip(timings);
+        final tag=MediaItem(id:'quran-juz-$juz-$reciterId-${range.chapterId}', album:'Sipara $juz',
+          title:chapterName(range.chapterId),artist:reciterName,
+          extras:{'reciterId':reciterId,'chapterId':range.chapterId,'juz':juz});
+        final uri=path==null ? Uri.parse(remote!.url) : kIsWeb ? Uri.parse(path) : Uri.file(path);
+        return (clip:clip, source:ClippingAudioSource(child:AudioSource.uri(uri),start:clip.start,end:clip.end,tag:tag));
+      }));
+      if (generation!=_sourceGeneration) return;
+      for (final item in batch) { sources.add(item.source); clips.add(item.clip); }
+    }
+    var installed = false;
+    void select(int? index) {
+      if (!installed || session!=_offlineQueueSession || index==null || index<0 || index>=ranges.length) return;
+      loadedReciterId=reciterId; loadedChapterId=ranges[index].chapterId;
+      _currentTimings=clips[index].timings;
+      QuranJuzPlayback.set(this,QuranJuzPlayback(juz:juz,chapterId:loadedChapterId!,originalOffset:clips[index].start));
+      if (_practice?.active ?? false) unawaited(_practice!.cancel());
+      onChapterChanged?.call(loadedChapterId!);
+    }
+    _offlineQueueSubscription=_player.currentIndexStream.listen(select);
+    try {
+      await _player.setAudioSource(ConcatenatingAudioSource(children:sources),initialIndex:0,initialPosition:Duration.zero);
+      if (generation!=_sourceGeneration || session!=_offlineQueueSession) return;
+      installed = true;
+      select(_player.currentIndex ?? 0);
+      await _player.setLoopMode(LoopMode.off);
+      if (generation!=_sourceGeneration) return;
+      _startPlayback();
+    } catch (_) {
+      if (session==_offlineQueueSession) await _clearOfflineQueue();
+      rethrow;
+    }
+  }
   ReaderAudioPractice? _practice;
   bool _repeatChapter = false;
   int _sourceGeneration = 0;
@@ -129,7 +267,9 @@ class QuranAudioService {
     required String reciterName,
     Duration? initialPosition,
   }) async {
+    final wasJuz = QuranJuzPlayback.forPlayer(this) != null;
     final generation = ++_sourceGeneration;
+    await _clearOfflineQueue();
     await _practice?.cancel();
     if (generation != _sourceGeneration) return;
     final localFilePath = await localFilePathForChapter(
@@ -154,7 +294,7 @@ class QuranAudioService {
         : kIsWeb ? Uri.parse(localFilePath) : Uri.file(localFilePath);
     final mediaItem = MediaItem(
       id: 'quran-$reciterId-$chapterId',
-      album: 'Quran Pak Dual Page Reader',
+      album: 'Quran Pak 16 Line: Dual Page',
       title: chapterName,
       artist: reciterName,
       extras: <String, dynamic>{
@@ -174,6 +314,8 @@ class QuranAudioService {
     if (generation != _sourceGeneration) return;
     loadedReciterId = reciterId;
     loadedChapterId = chapterId;
+    if (wasJuz) await setRepeatEnabled(_repeatChapter);
+    if (generation != _sourceGeneration) return;
     _startPlayback();
   }
 
@@ -341,6 +483,22 @@ class QuranAudioService {
     return keys;
   }
 
+  Future<List<({int reciterId, int chapterId, int bytes})>> downloadedAudioFiles() async {
+    final files = <({int reciterId, int chapterId, int bytes})>[];
+    for (final key in await downloadedChapterKeys()) {
+      final parts = key.split('-');
+      final reciter = int.parse(parts[0]);
+      final chapter = int.parse(parts[1]);
+      final bytes = kIsWeb
+          ? BrowserFileStore.instance.bytesForPrefix('audio:$reciter:$chapter:')
+          : await (await _audioFileForChapter(reciterId: reciter, chapterId: chapter)).length();
+      files.add((reciterId: reciter, chapterId: chapter, bytes: bytes));
+    }
+    files.sort((a, b) => a.reciterId == b.reciterId
+        ? a.chapterId.compareTo(b.chapterId) : a.reciterId.compareTo(b.reciterId));
+    return files;
+  }
+
   Future<void> pause() async {
     final generation = ++_sourceGeneration;
     await _practice?.cancel();
@@ -352,7 +510,7 @@ class QuranAudioService {
     final generation = ++_sourceGeneration;
     await _practice?.cancel();
     if (generation != _sourceGeneration) return;
-    if (isPlaybackCompleted) await _player.seek(Duration.zero);
+    if (isPlaybackCompleted) await _player.seek(Duration.zero, index: QuranJuzPlayback.forPlayer(this) == null ? null : 0);
     if (generation != _sourceGeneration) return;
     _startPlayback();
   }
@@ -365,18 +523,27 @@ class QuranAudioService {
 
   Future<void> stop() async {
     final generation = ++_sourceGeneration;
+    final wasJuz = QuranJuzPlayback.forPlayer(this) != null;
+    await _clearOfflineQueue();
+    if (wasJuz) { loadedChapterId = null; loadedReciterId = null; _currentTimings = const []; }
     _practice?.setSleepTimer(null);
+    await _practice?.setStopAtEnd(false);
     await _practice?.cancel();
     if (generation != _sourceGeneration) return;
     await _player.stop();
   }
 
   Future<void> resetPlayback() async {
+    final wasJuz = QuranJuzPlayback.forPlayer(this) != null;
     final generation = ++_sourceGeneration;
+    await _clearOfflineQueue();
     _practice?.setSleepTimer(null);
+    await _practice?.setStopAtEnd(false);
     await _practice?.cancel();
     if (generation != _sourceGeneration) return;
     await _player.stop();
+    if (generation != _sourceGeneration) return;
+    if (wasJuz) await setRepeatEnabled(_repeatChapter);
     if (generation != _sourceGeneration) return;
     loadedReciterId = null;
     loadedChapterId = null;
@@ -390,11 +557,17 @@ class QuranAudioService {
 
   Future<void> setRepeatEnabled(bool enabled) {
     _repeatChapter = enabled;
-    return _player.setLoopMode(enabled && !(_practice?.active ?? false) ? LoopMode.one : LoopMode.off);
+    return _player.setLoopMode(enabled && !(_practice?.active ?? false) &&
+        !(_practice?.stopAtEnd ?? false) ? LoopMode.one : LoopMode.off);
   }
 
   void dispose() {
+    _disposed = true;
+    for (final subscription in _interruptionSubscriptions) { unawaited(subscription.cancel()); }
+    QuranJuzPlayback.set(this, null);
     ++_sourceGeneration;
+    _offlineQueueSession++;
+    _offlineQueueSubscription?.cancel();
     _practice?.dispose();
     _client.close();
     _playbackErrors.close();
@@ -405,6 +578,20 @@ class QuranAudioService {
     final key = '$reciterId:$chapterId';
     final cached = _chapterAudioCache[key];
     if (cached != null) return cached;
+    final pending = _chapterAudioRequests[key];
+    if (pending != null) return pending;
+    final request = _fetchChapterAudio(reciterId, chapterId);
+    _chapterAudioRequests[key] = request;
+    try {
+      final result = await request;
+      _chapterAudioCache[key] = result;
+      return result;
+    } finally {
+      if (identical(_chapterAudioRequests[key], request)) _chapterAudioRequests.remove(key);
+    }
+  }
+
+  Future<_QuranChapterAudio> _fetchChapterAudio(int reciterId, int chapterId) async {
     final uri = Uri.parse('https://api.quran.com/api/v4/chapter_recitations/$reciterId/$chapterId?segments=true');
     final response = await _client.get(uri, headers: _headers).timeout(_networkTimeout);
     if (response.statusCode != 200) throw StateError('Unable to load recitation for chapter $chapterId.');
@@ -413,7 +600,6 @@ class QuranAudioService {
     final audioUrl = audioFile?['audio_url'] as String?;
     if (audioUrl == null || audioUrl.isEmpty) throw StateError('Recitation audio is unavailable.');
     final result = _QuranChapterAudio(audioUrl, _normalizeTimings(audioFile?['timestamps']));
-    _chapterAudioCache[key] = result;
     return result;
   }
 

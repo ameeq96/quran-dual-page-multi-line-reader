@@ -175,3 +175,41 @@ kbd { font: inherit; font-size: 13px; }
   .seo-verses { font-size: 28px; line-height: 2.3; }
   .seo-actions a { width: 100%; justify-content: center; }
 }
+
+.seo-site-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; min-height: 44px; padding: 6px 20px; background: #133c30; color: #f8f4e9; font-size: 13px; }
+.seo-site-brand { font-weight: 650; letter-spacing: .02em; text-decoration: none; }
+.seo-site-header nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.seo-site-header a { display: inline-flex; align-items: center; min-height: 32px; text-underline-offset: 3px; }
+.seo-site-header a:focus-visible { outline-color: #fff3d6; }
+.seo-title .seo-arabic-name { display: block; font-weight: 400; letter-spacing: 0; }
+.seo-page h2 { margin: 30px 0 12px; color: var(--text); font-size: 20px; line-height: 1.35; }
+.seo-page h2:focus { outline: none; }
+.seo-actions .seo-primary-action { border-color: var(--emerald); background: var(--emerald); color: var(--background); }
+.seo-facts dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.seo-facts dl div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--control); }
+.seo-facts dt { color: var(--muted); font-size: 12px; }
+.seo-facts dd { margin: 2px 0 0; color: var(--text); font-size: 15px; font-weight: 600; }
+.seo-facts dd [lang="ar"] { font-family: "Traditional Arabic", "Noto Naskh Arabic", Tahoma, serif; font-size: 20px; font-weight: 400; }
+.seo-verses { margin-top: 0; }
+.seo-more { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; }
+.seo-more .seo-prev-next { margin: 0; padding-top: 0; border-top: 0; }
+.seo-related ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
+.seo-related a { display: inline-block; padding: 6px 0; color: var(--emerald); text-underline-offset: 3px; }
+.seo-table-scroll { margin: 24px 0; overflow-x: auto; }
+.seo-surah-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.seo-surah-table th, .seo-surah-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: middle; }
+.seo-surah-table thead th { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.seo-surah-table tbody th { font-weight: 600; white-space: nowrap; }
+.seo-surah-table a { color: var(--emerald); text-underline-offset: 3px; }
+.seo-surah-table .seo-surah-arabic { font-size: 18px; white-space: nowrap; }
+
+@media (hover: hover) {
+  .seo-actions .seo-primary-action:hover { background: var(--emerald); filter: brightness(1.12); }
+}
+
+@media (max-width: 719px) {
+  .seo-site-header { padding: 6px 12px; }
+  .seo-facts dl, .seo-related ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seo-surah-table { font-size: 13px; }
+  .seo-surah-table th, .seo-surah-table td { padding: 8px 6px; }
+}

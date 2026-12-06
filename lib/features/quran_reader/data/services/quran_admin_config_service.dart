@@ -37,7 +37,7 @@ class QuranAdminConfigService {
       throw StateError('Admin API base URL is not configured.');
     }
 
-    if (kIsWeb && !forceRefresh) {
+    if (!forceRefresh) {
       final cachedBaseUrl = _normalizeBaseUrl(_currentBaseUrl);
       final cachedConfig = _configFromJsonString(
         await _preferences.loadAdminPublicConfigJson(),
@@ -51,6 +51,11 @@ class QuranAdminConfigService {
             .catchError((Object _) => _currentConfig));
         return cachedConfig;
       }
+      // First reading must not wait for slow or unavailable configuration hosts.
+      return loadConfig(forceRefresh: true)
+          .catchError((Object _) => _currentConfig)
+          .timeout(const Duration(milliseconds: 300),
+              onTimeout: () => _currentConfig);
     }
 
     for (final candidateBaseUrl in candidateBaseUrls) {

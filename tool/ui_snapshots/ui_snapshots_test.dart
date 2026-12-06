@@ -98,6 +98,7 @@ class _Variant {
   String get code => switch (language) {
         ReaderLanguage.urdu => 'ur',
         ReaderLanguage.arabic => 'ar',
+        ReaderLanguage.romanUrdu => 'ru',
         _ => 'en',
       };
   String get id => '${dark ? 'dark' : 'light'}_$code';
@@ -108,6 +109,38 @@ const _variants = <_Variant>[
   _Variant(true, ReaderLanguage.english),
   _Variant(false, ReaderLanguage.urdu),
 ];
+
+/// Extra variants, rendered only when named in SNAP_VARIANTS
+/// (dark_ur, light_ar, light_ru).
+const _extraVariants = <_Variant>[
+  _Variant(true, ReaderLanguage.urdu),
+  _Variant(false, ReaderLanguage.arabic),
+  _Variant(false, ReaderLanguage.romanUrdu),
+];
+
+/// Visible strings that still contain Latin letters in a non-English
+/// variant; written to build/ui_snapshots/_latin_<variant>.txt so
+/// half-translated sentences are easy to spot.
+final _latin = <String, Set<String>>{};
+
+void _collectLatin(String label, _Variant variant) {
+  if (variant.language == ReaderLanguage.english) return;
+  final seen = _latin.putIfAbsent(variant.id, () => <String>{});
+  final latin = RegExp('[A-Za-z]');
+  final script = RegExp(variant.language == ReaderLanguage.romanUrdu ? r'$^' : r'[؀-ۿ]');
+  void add(String text) {
+    if (!latin.hasMatch(text)) return;
+    final mixed = script.hasMatch(text) ? 'MIXED' : 'latin';
+    seen.add('$mixed [$label] ${text.replaceAll(RegExp(r'\s+'), ' ')}');
+  }
+
+  for (final element in find.byType(RichText, skipOffstage: true).evaluate()) {
+    add((element.widget as RichText).text.toPlainText());
+  }
+  for (final element in find.byType(EditableText, skipOffstage: true).evaluate()) {
+    add((element.widget as EditableText).controller.text);
+  }
+}
 
 Future<void> _loadFont(String family, List<String> paths) async {
   final loader = FontLoader(family);
@@ -129,21 +162,12 @@ Future<void> _loadFonts() async {
     '$_flutterFonts/Roboto-Medium.ttf',
     '$_flutterFonts/Roboto-Bold.ttf',
   ]);
-  // The test engine has no platform font fallback, and the brand faces carry
-  // no Arabic script. When a run renders only RTL variants
-  // (--dart-define=SNAP_VARIANTS=light_ur), stand in a system face that has
-  // Arabic glyphs for both brand families so Urdu/Arabic text is readable.
-  final rtlOnly = _variantFilter.isNotEmpty &&
-      _variantFilter.split(',').every((id) => id.endsWith('_ur') || id.endsWith('_ar'));
-  const system = r'C:\Windows\Fonts';
-  if (rtlOnly && File('$system/segoeui.ttf').existsSync()) {
-    final faces = ['$system/segoeui.ttf', '$system/seguisb.ttf', '$system/segoeuib.ttf'];
-    await _loadFont('Outfit', faces);
-    await _loadFont('WorkSans', faces);
-  } else {
-    await _loadFont('Outfit', ['assets/fonts/Outfit.ttf']);
-    await _loadFont('WorkSans', ['assets/fonts/WorkSans.ttf']);
-  }
+  // The brand faces carry no Arabic script; the theme falls back to the
+  // bundled Urdu (Nastaliq) and Arabic (Naskh) faces, so load the real files.
+  await _loadFont('Outfit', ['assets/fonts/Outfit.ttf']);
+  await _loadFont('WorkSans', ['assets/fonts/WorkSans.ttf']);
+  await _loadFont('NotoNastaliqUrdu', ['assets/fonts/NotoNastaliqUrdu.ttf']);
+  await _loadFont('NotoNaskhArabic', ['assets/fonts/NotoNaskhArabic.ttf']);
 }
 
 // ---------------------------------------------------------------------------
@@ -707,7 +731,7 @@ class _LauncherState extends State<_Launcher> {
 
 void _snap(String name, _Build build, {_After? after, List<_Variant> variants = _variants}) {
   if (_only.isNotEmpty && !_only.split(',').any(name.contains)) return;
-  for (final variant in variants) {
+  for (final variant in [...variants, if (_variantFilter.isNotEmpty) ..._extraVariants]) {
     if (_variantFilter.isNotEmpty && !_variantFilter.split(',').contains(variant.id)) continue;
     testWidgets('$name ${variant.id}', (tester) async {
       tester.view.devicePixelRatio = 2;
@@ -737,10 +761,12 @@ void _snap(String name, _Build build, {_After? after, List<_Variant> variants = 
         await tester.pumpWidget(_app(variant, Builder(builder: (context) => build(context, fx))));
         await _settle(tester);
         await _capture(tester, label);
+        _collectLatin(label, variant);
         if (after != null) {
           await after(tester, fx, (suffix) async {
             await _settle(tester);
             await _capture(tester, '${name}_${suffix}_${variant.id}');
+            _collectLatin('${name}_$suffix', variant);
           });
         }
         await tester.pumpWidget(const SizedBox.shrink());
@@ -778,6 +804,9 @@ void main() {
 
   tearDownAll(() {
     File('$_outDir/_issues.txt').writeAsStringSync(_issues.join('\n'));
+    for (final entry in _latin.entries) {
+      File('$_outDir/_latin_${entry.key}.txt').writeAsStringSync((entry.value.toList()..sort()).join('\n'));
+    }
     // ignore: avoid_print
     print('SNAPSHOT ISSUES (${_issues.length}):\n${_issues.join('\n')}');
   });
@@ -787,7 +816,7 @@ void main() {
   _snap('onboarding', (context, fx) => QuranOnboardingScreen(controller: fx.controller, onComplete: () async {}),
       after: (tester, fx, shoot) async {
     for (var i = 0; i < 6; i++) {
-      await tester.fling(find.byType(PageView), Offset(fx.variant.language == ReaderLanguage.urdu ? 600 : -600, 0), 2000);
+      await tester.fling(find.byType(PageView), Offset(ReaderLocalization.instance.textDirection == TextDirection.rtl ? 600 : -600, 0), 2000);
       await tester.pump(const Duration(milliseconds: 600));
     }
     await shoot('last');
@@ -879,7 +908,7 @@ void main() {
     await tester.dragFrom(const Offset(195, 700), const Offset(0, -600));
     await shoot('scroll1');
     for (final (i, x) in [200.0, 300.0].indexed) {
-      await tester.tapAt(Offset(fx.variant.language == ReaderLanguage.urdu ? 390 - x : x, 108));
+      await tester.tapAt(Offset(ReaderLocalization.instance.textDirection == TextDirection.rtl ? 390 - x : x, 108));
       await shoot('tab${i + 2}');
     }
   });

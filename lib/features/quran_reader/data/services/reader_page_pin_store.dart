@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/storage/reader_profile_store.dart';
 
-enum ReaderPagePinKind { note, mistake }
+enum ReaderPagePinKind { note, mistake, readingPosition }
 
 class ReaderPagePin {
   const ReaderPagePin({required this.id, required this.imageIdentity,
@@ -67,6 +68,7 @@ class ReaderPagePinStore {
   final String edition;
   final int page;
   final String Function() _activeProfileId;
+  static final changes = ValueNotifier<int>(0);
   static const int maximumPinsPerPage = 100;
   static final Map<String, Future<void>> _writes = {};
   String get _key => ReaderProfileStore.keyFor('reader.manualPins.v1.$edition.$page', profileId);
@@ -97,6 +99,10 @@ class ReaderPagePinStore {
   Future<void> save(ReaderPagePin pin) {
     final validated = ReaderPagePin.fromJson(pin.toJson());
     return _mutate((pins) {
+      if (validated.kind == ReaderPagePinKind.readingPosition) {
+        pins.removeWhere((entry) => entry.kind == ReaderPagePinKind.readingPosition &&
+            entry.imageIdentity == validated.imageIdentity && entry.id != validated.id);
+      }
       final index = pins.indexWhere((entry) => entry.id == validated.id);
       if (index >= 0 && pins[index].imageIdentity != validated.imageIdentity) {
         throw const FormatException('A pin belongs to a different scan image.');
@@ -127,6 +133,7 @@ class ReaderPagePinStore {
       requireProfile();
       final payload = jsonEncode({'version': 1, 'pins': pins.map((entry) => entry.toJson()).toList()});
       if (!await prefs.setString(_key, payload)) throw StateError('Manual pin could not be saved. Try again.');
+      changes.value++;
     });
     final settled = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     _writes[_key] = settled;

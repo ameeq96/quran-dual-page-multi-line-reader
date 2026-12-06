@@ -1,3 +1,5 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -469,10 +471,10 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                   content: Text(_t(message)),
                   actions: [
                     TextButton(
-                        onPressed: () => Navigator.pop(context, false),
+                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed', () => Navigator.pop(context, false)),
                         child: Text(_t('Cancel'))),
                     FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
+                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_2', () => Navigator.pop(context, true)),
                         child: Text(_t('Confirm'))),
                   ])) ??
       false;
@@ -525,11 +527,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                     autocorrect: false,
                                     enableSuggestions: false,
                                     textDirection: TextDirection.ltr,
-                                    onChanged: (_) => update(() {
+                                    onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.on_changed', (_) => update(() {
                                           preview = null;
                                           consent = false;
                                           previewCode = null;
-                                        }),
+                                        })),
                                     decoration: InputDecoration(
                                         labelText: _t('Private invite code'))),
                               if (preview != null) ...[
@@ -541,11 +543,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                 CheckboxListTile(
                                     contentPadding: EdgeInsets.zero,
                                     value: consent,
-                                    onChanged: busy
+                                    onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.on_changed_2', busy
                                         ? null
                                         : (value) => update(() {
                                               consent = value ?? false;
-                                            }),
+                                            })),
                                     title: Text(_t(
                                         'I consent to sharing only the clips I choose to send with this teacher.'))),
                               ],
@@ -558,9 +560,9 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                 Text(
                                     '${_t('Invite expires')}: ${created!['expiresAt']}'),
                                 TextButton.icon(
-                                    onPressed: () => Clipboard.setData(
+                                    onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_3', () => Clipboard.setData(
                                         ClipboardData(
-                                            text: created!['code'] as String)),
+                                            text: created!['code'] as String))),
                                     icon: const Icon(Icons.copy),
                                     label: Text(_t('Copy code'))),
                               ],
@@ -574,11 +576,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                             ]))),
                     actions: [
                       TextButton(
-                          onPressed: busy ? null : () => Navigator.pop(context),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_4', busy ? null : () => Navigator.pop(context)),
                           child: Text(_t('Close'))),
                       if (created == null)
                         FilledButton(
-                            onPressed: busy ||
+                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_5', busy ||
                                     (accept && preview != null && !consent)
                                 ? null
                                 : () async {
@@ -628,7 +630,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                         });
                                       }
                                     }
-                                  },
+                                  }),
                             child: Text(_t(!accept
                                 ? 'Create invite'
                                 : preview == null
@@ -676,7 +678,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                   maxLength: 120,
                                   decoration:
                                       InputDecoration(labelText: _t('Title'))),
-                              DropdownButtonFormField<String>(
+                              ReaderSearchableDropdown<String>(
                                   initialValue: kind,
                                   isExpanded: true,
                                   items: ['sabaq', 'sabqi', 'manzil']
@@ -688,13 +690,13 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                   ? 'Sabqi'
                                                   : 'Manzil'))))
                                       .toList(),
-                                  onChanged: busy
+                                  onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.on_changed_3', busy
                                       ? null
                                       : (value) => update(() {
                                             kind = value!;
-                                          })),
+                                          }))),
                               const SizedBox(height: 12),
-                              DropdownButtonFormField<String>(
+                              ReaderSearchableDropdown<String>(
                                   initialValue: edition,
                                   isExpanded: true,
                                   decoration:
@@ -704,11 +706,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                           value: value.key,
                                           child: Text(value.label)))
                                       .toList(),
-                                  onChanged: busy
+                                  onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.on_changed_4', busy
                                       ? null
                                       : (value) => update(() {
                                             edition = value!;
-                                          })),
+                                          }))),
                               const SizedBox(height: 12),
                               Wrap(spacing: 12, runSpacing: 12, children: [
                                 SizedBox(
@@ -749,7 +751,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                   : MaterialLocalizations.of(context)
                                       .formatMediumDate(due!)),
                               TextButton(
-                                  onPressed: busy
+                                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_6', busy
                                       ? null
                                       : () async {
                                           final result = await showDatePicker(
@@ -765,7 +767,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                               due = result;
                                             });
                                           }
-                                        },
+                                        }),
                                   child: Text(_t('Choose due date'))),
                               if (error != null)
                                 Text(_errorText(error!),
@@ -777,10 +779,10 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                             ]))),
                     actions: [
                       TextButton(
-                          onPressed: busy ? null : () => Navigator.pop(context),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_7', busy ? null : () => Navigator.pop(context)),
                           child: Text(_t('Cancel'))),
                       FilledButton(
-                          onPressed: busy
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_8', busy
                               ? null
                               : () async {
                                   update(() {
@@ -839,7 +841,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                       });
                                     }
                                   }
-                                },
+                                }),
                           child: Text(_t('Send assignment'))),
                     ],
                   ))));
@@ -1061,18 +1063,18 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                             child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                              DropdownButtonFormField<String>(
+                              ReaderSearchableDropdown<String>(
                                   initialValue: status,
                                   isExpanded: true,
                                   items: ['complete', 'repeat']
                                       .map((value) => DropdownMenuItem(
                                           value: value, child: Text(_t(value))))
                                       .toList(),
-                                  onChanged: busy
+                                  onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.on_changed_5', busy
                                       ? null
                                       : (value) => update(() {
                                             status = value!;
-                                          })),
+                                          }))),
                               TextField(
                                   controller: note,
                                   enabled: !busy,
@@ -1086,10 +1088,10 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                             ]))),
                     actions: [
                       TextButton(
-                          onPressed: busy ? null : () => Navigator.pop(context),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_9', busy ? null : () => Navigator.pop(context)),
                           child: Text(_t('Cancel'))),
                       FilledButton(
-                          onPressed: busy
+                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_10', busy
                               ? null
                               : () async {
                                   update(() {
@@ -1118,7 +1120,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                       });
                                     }
                                   }
-                                },
+                                }),
                           child: Text(_t('Save feedback')))
                     ],
                   ))));
@@ -1168,7 +1170,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
             Wrap(spacing: 8, runSpacing: 6, children: [
               OutlinedButton.icon(
                   onPressed:
-                      _busy || _saving ? null : () => _preview(recording),
+                      ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_11', _busy || _saving ? null : () => _preview(recording)),
                   icon: const Icon(Icons.play_arrow),
                   label: Text(_t('Preview'))),
               if (assignment != null &&
@@ -1179,16 +1181,16 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                           link['status'] == 'active') ==
                       true)
                 FilledButton.icon(
-                    onPressed: _busy ||
+                    onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_12', _busy ||
                             !_previewed.contains(recording.id) ||
                             _sent.contains(recording.id)
                         ? null
-                        : () => _send(recording, assignment),
+                        : () => _send(recording, assignment)),
                     icon: const Icon(Icons.send_outlined),
                     label: Text(_t(
                         _sent.contains(recording.id) ? 'Sent' : 'Send clip'))),
               TextButton(
-                  onPressed: _busy
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_13', _busy
                       ? null
                       : () async {
                           if (await _confirm('Delete this local draft?')) {
@@ -1202,7 +1204,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                               }
                             }
                           }
-                        },
+                        }),
                   child: Text(_t('Delete local clip'))),
             ]),
             Text(
@@ -1244,19 +1246,19 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       if (student)
                         FilledButton.icon(
-                            onPressed: _busy ||
+                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_14', _busy ||
                                     _capture.isBusy ||
                                     _saving ||
                                     _startingRecording ||
                                     !_capture.supported ||
                                     !_store.supported
                                 ? null
-                                : () => _record(assignment),
+                                : () => _record(assignment)),
                             icon: const Icon(Icons.mic_none),
                             label: Text(_t('Record lesson')))
                       else
                         OutlinedButton(
-                            onPressed: _busy
+                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run', _busy
                                 ? null
                                 : () async {
                                     if (await _confirm(
@@ -1267,7 +1269,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                         await _reload();
                                       });
                                     }
-                                  },
+                                  }),
                             child: Text(_t('Cancel assignment'))),
                     ]),
                   ],
@@ -1307,7 +1309,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                           runSpacing: 8,
                                           children: [
                                             OutlinedButton.icon(
-                                                onPressed: _busy ||
+                                                onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.play_submission', _busy ||
                                                         expired ||
                                                         deleted ||
                                                         submission[
@@ -1315,22 +1317,22 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                             'ready'
                                                     ? null
                                                     : () => _playSubmission(
-                                                        submission),
+                                                        submission)),
                                                 icon: const Icon(
                                                     Icons.play_arrow),
                                                 label: Text(
                                                     _t('Play private clip'))),
                                             if (!student && active && !deleted)
                                               TextButton(
-                                                  onPressed: _busy
+                                                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_15', _busy
                                                       ? null
                                                       : () =>
-                                                          _feedback(submission),
+                                                          _feedback(submission)),
                                                   child: Text(
                                                       _t('Teacher feedback'))),
                                             if (student && !deleted)
                                               TextButton(
-                                                  onPressed: _busy
+                                                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run_2', _busy
                                                       ? null
                                                       : () async {
                                                           if (await _confirm(
@@ -1347,7 +1349,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                               await _reload();
                                                             });
                                                           }
-                                                        },
+                                                        }),
                                                   child: Text(
                                                       _t('Delete sent clip'))),
                                           ]),
@@ -1371,12 +1373,12 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             TextButton(
-                onPressed: _busy || page <= 1 ? null : () => select(page - 1),
+                onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_16', _busy || page <= 1 ? null : () => select(page - 1)),
                 child: Text(_t('Previous'))),
             Text('$page / $totalPages'),
             TextButton(
                 onPressed:
-                    _busy || page >= totalPages ? null : () => select(page + 1),
+                    ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_17', _busy || page >= totalPages ? null : () => select(page + 1)),
                 child: Text(_t('Next'))),
           ]);
   Widget _libraryRecording(Map<String, dynamic> recording) {
@@ -1395,20 +1397,20 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
             SelectableText(recording['feedbackNote'] as String),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(
-                onPressed: _busy ||
+                onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.play_submission_2', _busy ||
                         expired ||
                         recording['deleted'] == true ||
                         recording['deliveryState'] != 'ready'
                     ? null
-                    : () => _playSubmission(recording),
+                    : () => _playSubmission(recording)),
                 child: Text(_t('Play private clip'))),
             if (!student)
               TextButton(
-                  onPressed: _busy ? null : () => _feedback(recording),
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_18', _busy ? null : () => _feedback(recording)),
                   child: Text(_t('Teacher feedback'))),
             if (student)
               TextButton(
-                  onPressed: _busy
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run_3', _busy
                       ? null
                       : () async {
                           if (await _confirm(
@@ -1420,7 +1422,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                               await _reload();
                             });
                           }
-                        },
+                        }),
                   child: Text(_t('Delete sent clip'))),
           ]),
         ]));
@@ -1438,7 +1440,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
         : _store.recordings
             .where((item) => item.reference.startsWith('ustad:$_scope:'))
             .toList();
-    return Directionality(
+    return ReaderAnalyticsScreen(name: 'quran_ustad', child: Directionality(
         textDirection: ReaderLocalizationScope.of(context).textDirection,
         child: Scaffold(
           // Zero-height bar: keeps the status bar styling and top inset while
@@ -1470,11 +1472,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                               actions: [
                                                 IconButton(
                                                     tooltip: _t('Refresh'),
-                                                    onPressed: _busy
+                                                    onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run_4', _busy
                                                         ? null
                                                         : () => _service == null
                                                             ? _connect()
-                                                            : _run(_reload),
+                                                            : _run(_reload)),
                                                     icon: const Icon(
                                                         Icons.refresh))
                                               ])),
@@ -1507,7 +1509,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                     LinearProgressIndicator(
                                         semanticsLabel: _t('Working')),
                                     TextButton(
-                                        onPressed: _cancelRequest,
+                                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_19', _cancelRequest),
                                         child: Text(_t('Cancel request')))
                                   ],
                                   if (_error != null)
@@ -1529,23 +1531,23 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                   const SizedBox(height: 14),
                                   Wrap(spacing: 10, runSpacing: 8, children: [
                                     FilledButton.tonalIcon(
-                                        onPressed: _busy || _overview == null
+                                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_20', _busy || _overview == null
                                             ? null
-                                            : () => _invite(accept: false),
+                                            : () => _invite(accept: false)),
                                         icon: const Icon(Icons.person_add_alt),
                                         label: Text(_t('Create invite'))),
                                     OutlinedButton.icon(
-                                        onPressed: _busy || _overview == null
+                                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_21', _busy || _overview == null
                                             ? null
-                                            : () => _invite(accept: true),
+                                            : () => _invite(accept: true)),
                                         icon: const Icon(Icons.link),
                                         label: Text(_t('Accept invite'))),
                                     if (_audio.playing ||
                                         _store.playingId != null)
                                       OutlinedButton.icon(
-                                          onPressed: () {
+                                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.stop_playback', () {
                                             _stopPlayback();
-                                          },
+                                          }),
                                           icon: const Icon(Icons.stop),
                                           label: Text(_t('Stop audio'))),
                                   ]),
@@ -1558,7 +1560,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                         child: Text(_t('No connections yet.'))),
                                   if (link != null) ...[
                                     _section([
-                                    DropdownButtonFormField<String>(
+                                    ReaderSearchableDropdown<String>(
                                         key: ValueKey(_linkId),
                                         initialValue: _linkId,
                                         isExpanded: true,
@@ -1574,13 +1576,13 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                     overflow:
                                                         TextOverflow.ellipsis)))
                                             .toList(),
-                                        onChanged: _busy
+                                        onChanged: ReaderAnalyticsService.instance.change('quran_ustad_screen.run_5', _busy
                                             ? null
                                             : (value) {
                                                 _linkId = value;
                                                 _assignmentsPage = 1;
                                                 unawaited(_run(_reload));
-                                              }),
+                                              })),
                                     _pager(_linksPage, _overview!.totalPages,
                                         (page) {
                                       _linksPage = page;
@@ -1593,15 +1595,15 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                       if (link['role'] == 'teacher' &&
                                           link['status'] == 'active')
                                         FilledButton.icon(
-                                            onPressed: _busy
+                                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_22', _busy
                                                 ? null
-                                                : () => _assign(link),
+                                                : () => _assign(link)),
                                             icon: const Icon(
                                                 Icons.assignment_outlined),
                                             label: Text(_t('New assignment'))),
                                       if (link['status'] != 'revoked')
                                         TextButton(
-                                            onPressed: _busy
+                                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run_6', _busy
                                                 ? null
                                                 : () async {
                                                     if (await _confirm(
@@ -1615,12 +1617,12 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                         await _reload();
                                                       });
                                                     }
-                                                  },
+                                                  }),
                                             child:
                                                 Text(_t('Revoke connection'))),
                                       if (link['role'] == 'student')
                                         TextButton(
-                                            onPressed: _busy
+                                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.run_7', _busy
                                                 ? null
                                                 : () async {
                                                     if (await _confirm(
@@ -1635,7 +1637,7 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                                         await _reload();
                                                       });
                                                     }
-                                                  },
+                                                  }),
                                             child: Text(_t(
                                                 'Delete lesson recordings and revoke access'))),
                                     ]),
@@ -1653,11 +1655,11 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                             .titleMedium),
                                     const SizedBox(height: 8),
                                     FilledButton.icon(
-                                        onPressed: _capture.phase ==
+                                        onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_23', _capture.phase ==
                                                 ReaderVoiceCapturePhase
                                                     .recording
                                             ? () => _capture.stop()
-                                            : null,
+                                            : null),
                                         icon: const Icon(Icons.stop),
                                         label: Text(_t('Stop recording'))),
                                     const SizedBox(height: 14),
@@ -1738,6 +1740,6 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                 itemBuilder: (context, index) =>
                                     _assignmentCard(assignments[index]))),
                       ])))),
-        ));
+        )));
   }
 }

@@ -17,6 +17,8 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2119869499460190"
+      crossorigin="anonymous"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="msvalidate.01" content="240C1FB5E68E5237A1E929DE29E999EC">
@@ -25,66 +27,85 @@
   <meta name="description" content="Read Quran online with original 16-line Quran Pak scans. Browse all 114 Surahs in Arabic, navigate by page or Juz, and save pages for offline reading.">
 
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Quran Reading">
-  <meta property="og:title" content="Read Quran Online | 16-Line Quran Pak Reader">
+  <meta property="og:site_name" content="Quran Pak 16 Line: Dual Page">
+  <meta property="og:title" content="Quran Pak 16 Line: Dual Page">
   <meta property="og:description" content="Read original 16-line Quran Pak scans and browse all 114 Surahs in Arabic with simple page, Surah and Juz navigation.">
   <meta property="og:url" content="https://quranreading.online/">
   <meta property="og:image" content="https://quranreading.online/icons/Icon-512.png">
-  <meta property="og:image:alt" content="Quran Pak Dual Page Reader icon">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Quran Pak 16 Line: Dual Page icon">
+  <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Read Quran Online | 16-Line Quran Pak Reader">
+  <meta name="twitter:title" content="Quran Pak 16 Line: Dual Page">
   <meta name="twitter:description" content="Read original 16-line Quran Pak scans and browse all 114 Surahs in Arabic.">
   <meta name="twitter:image" content="https://quranreading.online/icons/Icon-512.png">
+  <meta name="twitter:image:alt" content="Quran Pak 16 Line: Dual Page icon">
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://quranreading.online/#website","url":"https://quranreading.online/","name":"Quran Reading","inLanguage":"en"},{"@type":"WebPage","@id":"https://quranreading.online/#webpage","url":"https://quranreading.online/","name":"Read Quran Online | 16-Line Quran Pak Reader","description":"Read original 16-line Quran Pak scans and browse all 114 Surahs in Arabic.","isPartOf":{"@id":"https://quranreading.online/#website"},"inLanguage":["en","ar"]}]}
+  {"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://quranreading.online/#website","url":"https://quranreading.online/","name":"Quran Pak 16 Line: Dual Page","alternateName":["Quran Reader","Quran Pak 16 Line: Dual Page"],"inLanguage":"en"},{"@type":"WebPage","@id":"https://quranreading.online/#webpage","url":"https://quranreading.online/","name":"Read Quran Online | 16-Line Quran Pak Reader","description":"Read original 16-line Quran Pak scans and browse all 114 Surahs in Arabic.","isPartOf":{"@id":"https://quranreading.online/#website"},"inLanguage":["en","ar"],"primaryImageOfPage":{"@type":"ImageObject","url":"https://quranreading.online/icons/Icon-512.png","width":512,"height":512},"about":{"@id":"https://quranreading.online/#quran"},"mainEntity":{"@id":"https://quranreading.online/#app"},"hasPart":{"@type":"CollectionPage","@id":"https://quranreading.online/surah/#webpage","url":"https://quranreading.online/surah/","name":"All 114 Surahs of the Quran"}},{"@type":"WebApplication","@id":"https://quranreading.online/#app","name":"Quran Pak 16 Line: Dual Page","url":"https://quranreading.online/","applicationCategory":"ReferenceApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript and WebAssembly","inLanguage":["en","ar"],"about":{"@id":"https://quranreading.online/#quran"}},{"@type":"Book","@id":"https://quranreading.online/#quran","name":"The Quran","alternateName":"القرآن الكريم","inLanguage":"ar"}]}
   </script>
-  <meta name="robots" content="index,follow">
+  <meta name="robots" content="index,follow,max-image-preview:large">
   <link rel="canonical" href="https://quranreading.online/">
 
   <!-- iOS meta tags & icons -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Quran Pak Dual Page Reader">
+  <meta name="apple-mobile-web-app-title" content="Quran Pak 16 Line: Dual Page">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>Read Quran Online | 16-Line Quran Pak Reader</title>
+  <title>Quran Pak 16 Line: Dual Page</title>
   <link rel="manifest" href="manifest.json">
+  <!-- The app bundle is otherwise only discovered by the script at the end of the body, and at low priority. -->
+  <link rel="preload" href="main.dart.js" as="script" fetchpriority="high">
   <style>
     html, body { height: 100%; overflow: hidden; }
     body { margin: 0; background: #f7f3ea; }
-    .reader-web-shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+    .reader-web-shell { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
     .quran-web-nav { box-sizing: border-box; flex: 0 0 36px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; border-bottom: 1px solid #29483c; background: #133c30; color: #f8f4e9; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; }
-    .quran-web-brand { font-weight: 600; letter-spacing: .02em; }
+    .quran-web-brand { margin: 0; font-size: inherit; line-height: inherit; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
     .quran-web-actions { display: flex; align-items: center; gap: 4px; }
+    .quran-app-download { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 7px; background: #e5c98d; color: #133c30; font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .quran-app-download:focus-visible { outline: 3px solid #fff3d6; outline-offset: 2px; }
     .quran-web-nav button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
     .quran-web-nav button:hover { background: #284e40; }
     .quran-web-nav button:focus-visible, .reader-info button:focus-visible, .quran-seo a:focus-visible { outline: 3px solid #a5864d; outline-offset: 3px; }
     #reader-app { position: relative; flex: 1 1 auto; min-height: 0; width: 100%; overflow: hidden; }
+    .reader-loader { position: absolute; inset: 36px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 24px; color: #163f35; text-align: center; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; pointer-events: none; }
+    .reader-loader::before { content: ""; width: 34px; height: 34px; border: 3px solid #d5dfd3; border-top-color: #163f35; border-radius: 50%; animation: reader-loader-spin .9s linear infinite; }
+    .reader-loader[data-error]::before { display: none; }
+    @keyframes reader-loader-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .reader-loader::before { animation-duration: 3s; } }
     .reader-info { box-sizing: border-box; width: min(820px, calc(100% - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid #d5dfd3; border-radius: 24px; background: #faf7ef; color: #243c32; box-shadow: 0 24px 80px #061b1640; font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; }
     .reader-info:not([open]) { display: none; }
     .reader-info[open] { display: flex; flex-direction: column; }
     .reader-info::backdrop { background: #071d16a6; backdrop-filter: blur(4px); }
     .reader-info-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-shrink: 0; padding: 20px 24px; border-bottom: 1px solid #dce2d6; }
     .reader-info-eyebrow { margin: 0 0 3px; color: #806836; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
-    .reader-info-header h1 { margin: 0; font-size: 23px; line-height: 1.3; }
-    .reader-info-header h1:focus, .quran-seo-directory:focus { outline: none; }
+    .reader-info-header h2 { margin: 0; font-size: 23px; line-height: 1.3; }
+    .reader-info-header h2:focus, .quran-seo-directory:focus { outline: none; }
     .reader-info-close { display: grid; place-items: center; flex: 0 0 38px; height: 38px; padding: 0; border: 1px solid #d5dfd3; border-radius: 12px; background: #f1f2e8; color: #163f35; cursor: pointer; }
     .reader-info-close svg { width: 18px; height: 18px; }
     .reader-info-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px 24px; }
-    .quran-seo h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.4; }
+    .quran-seo h3 { margin: 0 0 8px; font-size: 17px; line-height: 1.4; }
     .quran-seo p { margin: 0 0 16px; }
+    .reader-site-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 22px; padding: 14px 16px; border: 1px solid #dce2d6; border-radius: 14px; background: #f1f3e9; }
+    .reader-site-links a { color: #163f35; font-weight: 600; text-underline-offset: 3px; }
+    .reader-site-links a:focus-visible { outline: 3px solid #a5864d; outline-offset: 3px; }
     .reader-info-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0 28px; }
     .reader-info-features section { padding: 16px; border: 1px solid #dce2d6; border-radius: 16px; background: #f1f3e9; }
-    .reader-info-features h2 { font-size: 15px; }
+    .reader-info-features h3 { font-size: 15px; }
     .reader-info-features p { margin: 0; color: #52675a; font-size: 13px; }
     .quran-seo-directory { scroll-margin-top: 8px; }
     .quran-seo-directory nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .quran-seo-directory a, .quran-seo-directory button { box-sizing: border-box; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 10px; border: 1px solid #dce2d6; border-radius: 10px; background: #fffdf7; color: #163f35; text-align: start; text-decoration: none; font-family: inherit; font-size: 13px; line-height: 1.4; cursor: pointer; }
     .quran-seo-directory a:hover, .quran-seo-directory button:hover { background: #e9eee4; border-color: #8a6933; }
-    .quran-seo-directory button:disabled { opacity: .6; cursor: progress; }
+    .quran-seo-directory a[aria-disabled="true"] { opacity: .6; cursor: progress; }
+    .quran-seo .quran-seo-more { margin: 16px 0 0; }
+    .quran-seo-more a { color: #163f35; text-underline-offset: 3px; }
     .reader-surah-status { margin: 6px 0 0; color: #52675a; font-size: 12px; line-height: 1.45; }
     .reader-surah-status:empty { display: none; }
     .reader-surah-status[data-error] { color: #913b2b; }
@@ -97,7 +118,7 @@
       .quran-web-nav { padding: 0 12px; font-size: 12px; }
       .reader-info { width: calc(100% - 20px); max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); border-radius: 20px; }
       .reader-info-header, .reader-info-scroll { padding: 16px; }
-      .reader-info-header h1 { font-size: 20px; }
+      .reader-info-header h2 { font-size: 20px; }
       .reader-info-features { grid-template-columns: 1fr; }
       .reader-info-footer { padding: 12px 16px; }
       .quran-seo-directory nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -110,31 +131,41 @@
 <body>
   <main class="reader-web-shell">
   <nav class="quran-web-nav" aria-label="Reader information">
-    <span class="quran-web-brand">Quran Reader</span>
+    <h1 class="quran-web-brand">Quran Pak 16 Line: Dual Page</h1>
     <div class="quran-web-actions">
+      <a class="quran-app-download" data-quran-app-download href="https://play.google.com/store/apps/details?id=com.opplexify.quranpakdualpagereader" target="_blank" rel="noopener" aria-label="Download Android app on Google Play">Get app</a>
       <button type="button" data-reader-info="about" aria-haspopup="dialog" aria-controls="reader-info">About</button>
       <button type="button" data-reader-info="surahs" aria-haspopup="dialog" aria-controls="reader-info" aria-label="Browse all 114 Surahs">Surahs</button>
     </div>
   </nav>
-  <noscript><style>html, body { height: auto; overflow: auto; } .reader-web-shell { height: auto; } #reader-app, .quran-web-actions, .reader-info-close, .reader-info-footer { display: none; } .reader-info:not([open]) { display: block; position: static; width: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; } .reader-info-scroll { overflow: visible; }</style><p class="quran-seo-noscript">The interactive reader requires JavaScript. You can read the Arabic Surah text using the links below.</p></noscript>
+  <noscript><style>html, body { height: auto; overflow: auto; } .reader-web-shell { height: auto; } #reader-app, .reader-loader, .quran-web-actions, .reader-info-close, .reader-info-footer { display: none; } .reader-info:not([open]) { display: block; position: static; width: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; } .reader-info-scroll { overflow: visible; }</style><p class="quran-seo-noscript">The interactive reader requires JavaScript. You can read the Arabic Surah text using the links below.</p></noscript>
+    <div id="reader-loader" class="reader-loader" role="status">Loading Quran Pak 16 Line: Dual Page…</div>
     <div id="reader-app" tabindex="-1" role="region" aria-label="Interactive Quran reader"></div>
     <dialog id="reader-info" class="reader-info" aria-labelledby="quran-seo-title">
       <header class="reader-info-header">
-        <div><p class="reader-info-eyebrow">YOUR QURAN COMPANION</p><h1 id="quran-seo-title" tabindex="-1">About Quran Reader</h1><p id="reader-surah-status" class="reader-surah-status" role="status" aria-live="polite"></p></div>
-        <button type="button" class="reader-info-close" data-reader-info-close aria-label="Close About Quran Reader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <div><p class="reader-info-eyebrow">YOUR QURAN COMPANION</p><h2 id="quran-seo-title" tabindex="-1">About Quran Pak 16 Line: Dual Page</h2><p id="reader-surah-status" class="reader-surah-status" role="status" aria-live="polite"></p></div>
+        <button type="button" class="reader-info-close" data-reader-info-close aria-label="Close About Quran Pak 16 Line: Dual Page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </header>
       <div class="reader-info-scroll">
     <section class="quran-seo" aria-labelledby="quran-seo-title">
       <p>Read Quran online with the original 16-line Quran Pak Mushaf. Choose a page, Surah or Juz in the reader and continue at your own pace.</p>
+      <nav class="reader-site-links" aria-label="Website help and policies">
+        <a href="/about/">About the project</a>
+        <a href="/reader-guide/">Reader guide</a>
+        <a href="/privacy-policy/">Privacy</a>
+        <a href="/terms-of-service/">Terms</a>
+        <a href="/contact/">Contact</a>
+        <a href="/content-sources/">Sources &amp; corrections</a>
+      </nav>
       <div class="reader-info-features">
-      <section><h2>Original 16-Line Mushaf</h2>
+      <section><h3>Original 16-Line Mushaf</h3>
       <p>The reader displays your original scanned Mushaf pages. Select a Surah below to open its start in your currently selected Mushaf edition.</p></section>
       <section>
-      <h2>Quran Offline Reading</h2>
+      <h3>Quran Offline Reading</h3>
       <p>Read offline after this browser finishes saving the bundled Quran pages. Live services and content not saved on this browser still need an internet connection.</p></section>
       </div>
       <section id="surahs" tabindex="-1" class="quran-seo-directory" aria-labelledby="quran-surahs-title">
-        <h2 id="quran-surahs-title">Browse All 114 Surahs</h2>
+        <h3 id="quran-surahs-title">Browse All 114 Surahs</h3>
         <nav aria-label="All 114 Quran Surahs in Arabic">
           <a href="/surah/al-fatihah/"><span class="quran-seo-number">1</span><span>Al-Fatihah</span><span class="quran-seo-arabic" lang="ar" dir="rtl">الفاتحة</span></a>
           <a href="/surah/al-baqarah/"><span class="quran-seo-number">2</span><span>Al-Baqarah</span><span class="quran-seo-arabic" lang="ar" dir="rtl">البقرة</span></a>
@@ -252,6 +283,7 @@
           <a href="/surah/an-nas/"><span class="quran-seo-number">114</span><span>An-Nas</span><span class="quran-seo-arabic" lang="ar" dir="rtl">الناس</span></a>
         </nav>
       </section>
+      <p class="quran-seo-more"><a href="/surah/">List of all 114 Surahs with Ayah counts, revelation and Juz</a></p>
     </section>
       </div>
       <footer class="reader-info-footer"><button type="button" class="quran-seo-return" data-reader-info-close>Return to reader</button></footer>
@@ -262,6 +294,47 @@
     {{flutter_build_config}}
 
     const readerCacheVersion = {{flutter_service_worker_version}};
+
+    // Static Surah pages link here as /?surah=N. Read it before the app starts, then tidy the address.
+    const readerDeepLinkSurah = (() => {
+      try {
+        const url = new URL(location.href);
+        const value = url.searchParams.get('surah');
+        if (value === null) return null;
+        url.searchParams.delete('surah');
+        history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        return /^[1-9][0-9]{0,2}$/.test(value) && Number(value) <= 114 ? Number(value) : null;
+      } catch (_) {
+        return null;
+      }
+    })();
+
+    // A downloaded update waits until every tab is closed, and reloading one tab never applies it.
+    // Hand over to it before the app starts, so a reload is enough to get the new release.
+    async function applyWaitingReaderUpdate() {
+      try {
+        if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return false;
+        if (sessionStorage.getItem('readerUpdateReload') === '1') {
+          sessionStorage.removeItem('readerUpdateReload');
+          return false;
+        }
+        const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+        if (!waiting) return false;
+        const changed = new Promise((resolve) => navigator.serviceWorker.addEventListener(
+          'controllerchange', () => resolve(true), { once: true }));
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+        const timedOut = new Promise((resolve) => setTimeout(() => resolve(false), 1500));
+        if (!await Promise.race([changed, timedOut])) return false;
+        sessionStorage.setItem('readerUpdateReload', '1');
+        const url = new URL(location.href);
+        if (readerDeepLinkSurah) url.searchParams.set('surah', String(readerDeepLinkSurah));
+        location.replace(url);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     let readerOfflineWarmupRunning = false;
 
     function readerCacheMessage(worker, message, timeout) {
@@ -342,12 +415,16 @@
         clearTimeout(updateTimeout);
       }
       if (typeof version !== 'string') return;
-      const resources = performance.getEntriesByType('resource');
-      const renderer = resources.some((entry) =>
-        entry.name.includes('/canvaskit/chromium/')) ? 'chromium' : 'full';
+      // Only the CanvasKit build this browser actually loaded is saved for offline use.
+      // If that cannot be told, the worker saves both builds.
+      const canvasKit = performance.getEntriesByType('resource')
+        .filter((entry) => entry.name.includes('/canvaskit/'));
       const workerUrl = new URL('reader_cache_service_worker.js', document.baseURI);
       workerUrl.searchParams.set('v', version);
-      workerUrl.searchParams.set('renderer', renderer);
+      if (canvasKit.length) {
+        workerUrl.searchParams.set('renderer', canvasKit.some((entry) =>
+          entry.name.includes('/canvaskit/chromium/')) ? 'chromium' : 'full');
+      }
       await navigator.serviceWorker.register(workerUrl, { updateViaCache: 'none' });
       const registration = await navigator.serviceWorker.ready;
       registration.active?.postMessage({
@@ -377,21 +454,22 @@
     let pendingSurah;
     let surahRequestNumber = 0;
     let focusReaderAfterSurah = false;
-    const surahButtons = [...document.querySelectorAll('.quran-seo-directory a')].map((link) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.surahId = link.querySelector('.quran-seo-number').textContent.trim();
-      button.setAttribute('aria-label', [...link.children].map((part) => part.textContent.trim()).join(' '));
-      while (link.firstChild) button.appendChild(link.firstChild);
-      link.replaceWith(button);
-      return button;
-    });
+    // The Surah entries stay real links to their own pages (for search engines, new tabs and
+    // no-script visitors); a plain click opens the Surah in the reader instead.
+    const surahLinks = [...document.querySelectorAll('.quran-seo-directory nav a')];
+    function setSurahLinksBusy(busy) {
+      if (busy) surahDirectory.setAttribute('aria-busy', 'true');
+      else surahDirectory.removeAttribute('aria-busy');
+      surahLinks.forEach((link) => {
+        if (busy) link.setAttribute('aria-disabled', 'true');
+        else link.removeAttribute('aria-disabled');
+      });
+    }
     function clearSurahRequest(request) {
       if (pendingSurah !== request) return;
       clearTimeout(request.timeout);
       pendingSurah = null;
-      surahDirectory.removeAttribute('aria-busy');
-      surahButtons.forEach((button) => { button.disabled = false; });
+      setSurahLinksBusy(false);
     }
     function cancelSurahRequest() {
       if (!pendingSurah) return;
@@ -411,23 +489,30 @@
       }));
       if (!accepted) request.sent = false;
     }
-    surahButtons.forEach((button) => button.addEventListener('click', () => {
-      if (pendingSurah) return;
-      const surahId = Number(button.dataset.surahId);
-      if (!Number.isInteger(surahId) || surahId < 1 || surahId > 114) return;
-      const request = { id: `surah-${Date.now()}-${++surahRequestNumber}`, surahId, sent: false };
+    // deepLink requests come from /?surah=N: they wait for the app to finish loading and stay silent.
+    function startSurahRequest(surahId, deepLink, retries = 0) {
+      if (pendingSurah?.deepLink && !deepLink) cancelSurahRequest();
+      if (pendingSurah || !Number.isInteger(surahId) || surahId < 1 || surahId > 114) return;
+      const request = { id: `surah-${Date.now()}-${++surahRequestNumber}`, surahId, sent: false, deepLink, retries };
       pendingSurah = request;
-      surahStatus.textContent = 'Opening in your selected Mushaf…';
-      surahStatus.removeAttribute('data-error');
-      surahDirectory.setAttribute('aria-busy', 'true');
-      surahButtons.forEach((item) => { item.disabled = true; });
+      if (!deepLink) {
+        surahStatus.textContent = 'Opening in your selected Mushaf…';
+        surahStatus.removeAttribute('data-error');
+        setSurahLinksBusy(true);
+      }
       request.timeout = setTimeout(() => {
         if (pendingSurah !== request) return;
         cancelSurahRequest();
+        if (deepLink) return;
         surahStatus.textContent = 'The reader is taking longer to load. Please try again.';
         surahStatus.setAttribute('data-error', 'true');
-      }, 35000);
+      }, deepLink ? 120000 : 35000);
       if (document.documentElement.dataset.readerSurahNavigation === 'bound') sendSurahRequest(request);
+    }
+    surahLinks.forEach((link) => link.addEventListener('click', (event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      startSurahRequest(Number(link.querySelector('.quran-seo-number').textContent.trim()), false);
     }));
     window.addEventListener('quran-reader-navigation-ready', () => {
       if (pendingSurah) sendSurahRequest(pendingSurah);
@@ -437,18 +522,27 @@
       let result;
       try { result = JSON.parse(event.detail); } catch (_) { return; }
       if (!result || result.requestId !== pendingSurah.id || typeof result.success !== 'boolean') return;
-      clearSurahRequest(pendingSurah);
+      const request = pendingSurah;
+      clearSurahRequest(request);
       if (result.success) {
         surahStatus.textContent = '';
         surahStatus.removeAttribute('data-error');
-        focusReaderAfterSurah = true;
-        readerInfo.close();
+        if (readerInfo.open) {
+          focusReaderAfterSurah = true;
+          readerInfo.close();
+        }
+      } else if (request.deepLink) {
+        // The app may still be starting; try again a few times, then leave the visitor on the home screen.
+        if (request.retries < 5) {
+          setTimeout(() => startSurahRequest(request.surahId, true, request.retries + 1), 2000);
+        }
       } else {
         surahStatus.textContent = typeof result.message === 'string' ? result.message.slice(0, 240) :
           'This Surah could not be opened in the selected Mushaf. Please try again.';
         surahStatus.setAttribute('data-error', 'true');
       }
     });
+    if (readerDeepLinkSurah) startSurahRequest(readerDeepLinkSurah, true);
     readerInfo.addEventListener('close', () => {
       cancelSurahRequest();
       const target = focusReaderAfterSurah ? document.getElementById('reader-app') : readerInfoTrigger;
@@ -471,21 +565,36 @@
     }, true));
     window.addEventListener('blur', () => readerInfoKeys.clear());
 
-    _flutter.loader.load({
-      onEntrypointLoaded: async (engineInitializer) => {
-        const appRunner = await engineInitializer.initializeEngine({
-          hostElement: document.getElementById('reader-app')
-        });
-        await appRunner.runApp();
-        window.addEventListener('online', () => {
-          if (document.documentElement.dataset.readerOfflineReason !== 'storage') {
-            registerReaderCache().catch((error) =>
-              console.warn('Offline reader cache is unavailable:', error));
-          }
-        });
-        registerReaderCache().catch((error) =>
-          console.warn('Offline reader cache is unavailable:', error));
+    const readerLoader = document.getElementById('reader-loader');
+    window.addEventListener('flutter-first-frame', () => readerLoader.remove(), { once: true });
+    window.addEventListener('error', (event) => {
+      if (event.target instanceof HTMLScriptElement && event.target.src.endsWith('/main.dart.js')) {
+        readerLoader.dataset.error = 'true';
+        readerLoader.textContent = 'The reader could not be loaded. Check your connection and reload the page.';
       }
+    }, true);
+
+    applyWaitingReaderUpdate().then((reloading) => {
+      if (reloading) return;
+      _flutter.loader.load({
+        config: { canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).href },
+        onEntrypointLoaded: async (engineInitializer) => {
+          const appRunner = await engineInitializer.initializeEngine({
+            hostElement: document.getElementById('reader-app')
+          });
+          await appRunner.runApp();
+          // The app paints over the loader; this only covers a missed first-frame event.
+          setTimeout(() => readerLoader.remove(), 10000);
+          window.addEventListener('online', () => {
+            if (document.documentElement.dataset.readerOfflineReason !== 'storage') {
+              registerReaderCache().catch((error) =>
+                console.warn('Offline reader cache is unavailable:', error));
+            }
+          });
+          registerReaderCache().catch((error) =>
+            console.warn('Offline reader cache is unavailable:', error));
+        }
+      });
     });
   </script>
 </body>

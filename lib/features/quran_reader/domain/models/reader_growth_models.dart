@@ -60,20 +60,39 @@ class ReaderReadingPlan {
     required this.targetDays,
     required this.customPagesPerDay,
     required this.createdAtIso,
+    this.finishByDate = '',
   });
 
   const ReaderReadingPlan.defaults()
       : preset = ReadingGoalPreset.steady,
         targetDays = 60,
         customPagesPerDay = 8,
-        createdAtIso = '';
+        createdAtIso = '',
+        finishByDate = '';
 
   final ReadingGoalPreset preset;
   final int targetDays;
   final int customPagesPerDay;
   final String createdAtIso;
+  final String finishByDate;
 
-  int effectiveTargetDays({required int fallbackDailyTarget}) {
+  DateTime? get finishDate {
+    final date = DateTime.tryParse(finishByDate);
+    if (date == null || finishByDate != '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}') return null;
+    return date;
+  }
+
+  int? daysUntilFinish({DateTime? now}) {
+    final finish = finishDate;
+    if (finish == null) return null;
+    final today = now ?? DateTime.now();
+    return DateTime.utc(finish.year, finish.month, finish.day)
+        .difference(DateTime.utc(today.year, today.month, today.day)).inDays + 1;
+  }
+
+  int effectiveTargetDays({required int fallbackDailyTarget, DateTime? now}) {
+    final deadlineDays = daysUntilFinish(now: now);
+    if (deadlineDays != null) return deadlineDays < 1 ? 1 : deadlineDays;
     if (preset == ReadingGoalPreset.custom) {
       return targetDays.clamp(1, 365).toInt();
     }
@@ -88,7 +107,12 @@ class ReaderReadingPlan {
   int pagesPerDay({
     required int remainingPages,
     required int fallbackDailyTarget,
+    DateTime? now,
   }) {
+    if (finishDate != null) {
+      if (remainingPages <= 0) return 0;
+      return (remainingPages / effectiveTargetDays(fallbackDailyTarget: fallbackDailyTarget, now: now)).ceil();
+    }
     if (preset == ReadingGoalPreset.custom) {
       return customPagesPerDay.clamp(1, 40);
     }
@@ -106,6 +130,7 @@ class ReaderReadingPlan {
     int? targetDays,
     int? customPagesPerDay,
     String? createdAtIso,
+    String? finishByDate,
   }) {
     return ReaderReadingPlan(
       preset: preset ?? this.preset,
@@ -113,6 +138,7 @@ class ReaderReadingPlan {
       customPagesPerDay:
           (customPagesPerDay ?? this.customPagesPerDay).clamp(1, 40).toInt(),
       createdAtIso: createdAtIso ?? this.createdAtIso,
+      finishByDate: finishByDate ?? this.finishByDate,
     );
   }
 
@@ -122,6 +148,7 @@ class ReaderReadingPlan {
       'targetDays': targetDays,
       'customPagesPerDay': customPagesPerDay,
       'createdAtIso': createdAtIso,
+      if (finishDate != null) 'finishByDate': finishByDate,
     };
   }
 
@@ -131,6 +158,7 @@ class ReaderReadingPlan {
       targetDays: (json['targetDays'] as num? ?? 60).toInt(),
       customPagesPerDay: (json['customPagesPerDay'] as num? ?? 8).toInt(),
       createdAtIso: json['createdAtIso'] as String? ?? '',
+      finishByDate: json['finishByDate'] as String? ?? '',
     );
   }
 }
@@ -310,23 +338,27 @@ extension ReaderSyncModeX on ReaderSyncMode {
 
 class ReaderExperienceSettings {
   const ReaderExperienceSettings({
-    required this.largerTextMode,
+    required bool largerTextMode,
+    this.easyMode = false,
     required this.highContrastMode,
     required this.reducedMotion,
     required this.tajweedMode,
     required this.recitationSyncEnabled,
     required this.syncMode,
-  });
+  }) : _largerTextMode = largerTextMode;
 
   const ReaderExperienceSettings.defaults()
-      : largerTextMode = false,
+      : _largerTextMode = false,
+        easyMode = false,
         highContrastMode = false,
         reducedMotion = false,
         tajweedMode = false,
         recitationSyncEnabled = true,
         syncMode = ReaderSyncMode.cloudReady;
 
-  final bool largerTextMode;
+  final bool _largerTextMode;
+  final bool easyMode;
+  bool get largerTextMode => _largerTextMode || easyMode;
   final bool highContrastMode;
   final bool reducedMotion;
   final bool tajweedMode;
@@ -335,6 +367,7 @@ class ReaderExperienceSettings {
 
   ReaderExperienceSettings copyWith({
     bool? largerTextMode,
+    bool? easyMode,
     bool? highContrastMode,
     bool? reducedMotion,
     bool? tajweedMode,
@@ -342,7 +375,8 @@ class ReaderExperienceSettings {
     ReaderSyncMode? syncMode,
   }) {
     return ReaderExperienceSettings(
-      largerTextMode: largerTextMode ?? this.largerTextMode,
+      largerTextMode: largerTextMode ?? _largerTextMode,
+      easyMode: easyMode ?? this.easyMode,
       highContrastMode: highContrastMode ?? this.highContrastMode,
       reducedMotion: reducedMotion ?? this.reducedMotion,
       tajweedMode: tajweedMode ?? this.tajweedMode,
@@ -358,7 +392,8 @@ class ReaderExperienceSettings {
       return true;
     }
     return other is ReaderExperienceSettings &&
-        other.largerTextMode == largerTextMode &&
+        other._largerTextMode == _largerTextMode &&
+        other.easyMode == easyMode &&
         other.highContrastMode == highContrastMode &&
         other.reducedMotion == reducedMotion &&
         other.tajweedMode == tajweedMode &&
@@ -368,7 +403,8 @@ class ReaderExperienceSettings {
 
   @override
   int get hashCode => Object.hash(
-        largerTextMode,
+        _largerTextMode,
+        easyMode,
         highContrastMode,
         reducedMotion,
         tajweedMode,
@@ -378,7 +414,8 @@ class ReaderExperienceSettings {
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
-      'largerTextMode': largerTextMode,
+      'largerTextMode': _largerTextMode,
+      if (easyMode) 'easyMode': true,
       'highContrastMode': highContrastMode,
       'reducedMotion': reducedMotion,
       'tajweedMode': tajweedMode,
@@ -390,6 +427,7 @@ class ReaderExperienceSettings {
   static ReaderExperienceSettings fromJson(Map<String, dynamic> json) {
     return ReaderExperienceSettings(
       largerTextMode: json['largerTextMode'] as bool? ?? false,
+      easyMode: json['easyMode'] as bool? ?? false,
       highContrastMode: json['highContrastMode'] as bool? ?? false,
       reducedMotion: json['reducedMotion'] as bool? ?? false,
       tajweedMode: json['tajweedMode'] as bool? ?? false,
@@ -442,4 +480,114 @@ class OfflineEditionPack {
         OfflinePackState.planned =>
           '${edition.bestUseLabel}. Best candidate for a future downloadable edition pack.',
       };
+}
+
+
+class ReaderSurahRevision {
+  const ReaderSurahRevision({required this.chapterId, required this.intervalDays,
+    required this.dueDate});
+  final int chapterId;
+  final int intervalDays;
+  final DateTime dueDate;
+  static const intervals = [1, 3, 7, 14, 30];
+  bool isDue(DateTime now) => !dueDate.isAfter(DateTime(now.year, now.month, now.day));
+  ReaderSurahRevision reviewed(DateTime now) => ReaderSurahRevision(
+    chapterId: chapterId, intervalDays: intervalDays,
+    dueDate: DateTime(now.year, now.month, now.day + intervalDays));
+  Map<String, dynamic> toJson() => {'chapterId': chapterId,
+    'intervalDays': intervalDays, 'dueDate': dueDate.toIso8601String().substring(0, 10)};
+  factory ReaderSurahRevision.fromJson(Map<String, dynamic> json) {
+    final chapter = json['chapterId'];
+    final interval = json['intervalDays'];
+    final raw = json['dueDate'];
+    final date = raw is String ? DateTime.tryParse(raw) : null;
+    if (chapter is! int || chapter < 1 || chapter > 114 || interval is! int || !intervals.contains(interval) ||
+        date == null || date.toIso8601String().substring(0, 10) != raw) {
+      throw const FormatException('Invalid Surah revision.');
+    }
+    return ReaderSurahRevision(chapterId: chapter, intervalDays: interval, dueDate: date);
+  }
+}
+
+Map<String, int> readerReadingTimeByDay(DateTime startedAt, Duration elapsed) {
+  if (elapsed.isNegative || elapsed > const Duration(days: 1)) {
+    throw ArgumentError('Invalid reading interval.');
+  }
+  final result = <String, int>{};
+  var cursor = startedAt.toLocal();
+  var remaining = elapsed.inMilliseconds;
+  while (remaining > 0) {
+    final midnight = DateTime(cursor.year, cursor.month, cursor.day + 1);
+    final available = midnight.difference(cursor).inMilliseconds;
+    final part = remaining < available ? remaining : available;
+    if (part <= 0) break;
+    final key = '${cursor.year.toString().padLeft(4, '0')}-'
+        '${cursor.month.toString().padLeft(2, '0')}-${cursor.day.toString().padLeft(2, '0')}';
+    result[key] = (result[key] ?? 0) + part;
+    remaining -= part;
+    cursor = midnight;
+  }
+  return result;
+}
+
+
+class ReaderReadingToolsBackup {
+  ReaderReadingToolsBackup({required Map<String, int> readingTime,
+    required List<String> bookmarkFolders, required List<ReaderSurahRevision> surahRevisions})
+      : readingTime = Map.unmodifiable(readingTime),
+        bookmarkFolders = List.unmodifiable(bookmarkFolders),
+        surahRevisions = List.unmodifiable(surahRevisions);
+  final Map<String, int> readingTime;
+  final List<String> bookmarkFolders;
+  final List<ReaderSurahRevision> surahRevisions;
+
+  Map<String, dynamic> toJson() => {
+    'version': 1,
+    'readingTimeMilliseconds': readingTime,
+    'customBookmarkFolders': bookmarkFolders,
+    'surahRevisions': surahRevisions.map((entry) => entry.toJson()).toList(),
+  };
+
+  factory ReaderReadingToolsBackup.fromJson(Object? source) {
+    Never invalid() => throw const FormatException('Invalid reading tools backup.');
+    if (source is! Map<String, dynamic> || source['version'] != 1) {
+      invalid();
+    }
+    final times = source['readingTimeMilliseconds'];
+    final folders = source['customBookmarkFolders'];
+    final revisions = source['surahRevisions'];
+    if (times is! Map<String, dynamic> || times.length > 366 ||
+        folders is! List || folders.length > 32 || revisions is! List || revisions.length > 114) {
+      invalid();
+    }
+    final readingTime = <String, int>{};
+    for (final entry in times.entries) {
+      final date = DateTime.tryParse(entry.key);
+      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(entry.key) || date == null ||
+          date.toIso8601String().substring(0, 10) != entry.key ||
+          entry.value is! int || entry.value < 0 || entry.value > 86400000) {
+        invalid();
+      }
+      readingTime[entry.key] = entry.value as int;
+    }
+    final bookmarkFolders = <String>[];
+    final names = <String>{};
+    for (final folder in folders) {
+      if (folder is! String || folder.trim().isEmpty || folder.length > 40 ||
+          !names.add(folder.trim().toLowerCase())) {
+        invalid();
+      }
+      bookmarkFolders.add(folder.trim());
+    }
+    final surahRevisions = <ReaderSurahRevision>[];
+    final chapters = <int>{};
+    for (final value in revisions) {
+      if (value is! Map<String, dynamic>) invalid();
+      final entry = ReaderSurahRevision.fromJson(value);
+      if (!chapters.add(entry.chapterId)) invalid();
+      surahRevisions.add(entry);
+    }
+    return ReaderReadingToolsBackup(readingTime: readingTime,
+      bookmarkFolders: bookmarkFolders, surahRevisions: surahRevisions);
+  }
 }

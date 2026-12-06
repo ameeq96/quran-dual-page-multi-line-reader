@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -25,7 +26,7 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
   Future<void> _exportBackup(BuildContext context) async {
     await exportReaderFile(fileName: 'quran_reader_before_account.json',
         contents: widget.controller.buildStateBackupJson(), mimeType: 'application/json',
-        subject: tr(context, 'Quran Reader backup'), text: tr(context, 'Keep this backup before switching accounts.'));
+        subject: tr(context, 'Quran Pak 16 Line: Dual Page backup'), text: tr(context, 'Keep this backup before switching accounts.'));
   }
 
   Future<bool> _confirmReplacement(ReaderPreparedAccount prepared) async {
@@ -38,17 +39,17 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
           Text(tr(dialogContext, 'Backup page: {page}', args: {'page': prepared.snapshot!.lastPageNumber})),
           const SizedBox(height: 12),
           OutlinedButton.icon(icon: const Icon(Icons.download_outlined), label: Text(tr(dialogContext, 'Export current backup')),
-            onPressed: () async {
+            onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.export_backup', () async {
               try { await _exportBackup(dialogContext); }
               catch (_) {
                 if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(
                   SnackBar(content: Text(tr(dialogContext, 'Backup export failed. Try again.'))));
               }
-            }),
+            })),
         ]))),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(tr(dialogContext, 'Cancel'))),
-        FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(tr(dialogContext, 'Replace and connect'))),
+        TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed', () => Navigator.of(dialogContext).pop(false)), child: Text(tr(dialogContext, 'Cancel'))),
+        FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_2', () => Navigator.of(dialogContext).pop(true)), child: Text(tr(dialogContext, 'Replace and connect'))),
       ],
     )) ?? false;
   }
@@ -66,17 +67,17 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
             SelectableText(visible ? key : '••••••••••••••••••••••••', textDirection: TextDirection.ltr),
             const SizedBox(height: 8),
             Wrap(spacing: 8, children: [
-              TextButton.icon(onPressed: () => update(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_3', () => update(() => visible = !visible)), icon: Icon(visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                 label: Text(tr(context, visible ? 'Hide key' : 'Show key'))),
-              TextButton.icon(onPressed: () async {
+              TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_4', () async {
                 await Clipboard.setData(ClipboardData(text: key));
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Recovery key copied. Keep your clipboard private.'))));
-              }, icon: const Icon(Icons.copy_outlined), label: Text(tr(context, 'Copy key'))),
+              }), icon: const Icon(Icons.copy_outlined), label: Text(tr(context, 'Copy key'))),
             ]),
             CheckboxListTile(contentPadding: EdgeInsets.zero, value: saved,
-              onChanged: (value) => update(() => saved = value ?? false), title: Text(tr(context, 'I saved my recovery key privately.'))),
+              onChanged: ReaderAnalyticsService.instance.change('reader_account_settings.on_changed', (value) => update(() => saved = value ?? false)), title: Text(tr(context, 'I saved my recovery key privately.'))),
           ]))),
-        actions: [FilledButton(onPressed: saved ? () => Navigator.of(dialogContext).pop() : null,
+        actions: [FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_5', saved ? () => Navigator.of(dialogContext).pop() : null),
           child: Text(tr(context, 'Continue')))],
       ))));
   }
@@ -123,7 +124,7 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
                     action == _AccountAction.recover ? 'New password' : 'Password'),
                     helperText: tr(context, 'At least 12 characters; at most 72 UTF-8 bytes.'),
                     suffixIcon: IconButton(tooltip: tr(context, showPassword ? 'Hide password' : 'Show password'),
-                      onPressed: busy ? null : () => update(() => showPassword = !showPassword),
+                      onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_6', busy ? null : () => update(() => showPassword = !showPassword)),
                       icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined)))),
                 if (action == _AccountAction.recover) ...[
                   const SizedBox(height: 12),
@@ -136,8 +137,8 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
               if (error != null) ...[const SizedBox(height: 12), Text(tr(context, error!), style: TextStyle(color: Theme.of(context).colorScheme.error))],
             ])))),
           actions: [
-            TextButton(onPressed: busy ? null : () => Navigator.of(dialogContext).pop(), child: Text(tr(context, 'Cancel'))),
-            FilledButton(onPressed: busy ? null : () async {
+            TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_7', busy ? null : () => Navigator.of(dialogContext).pop()), child: Text(tr(context, 'Cancel'))),
+            FilledButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.prepare_reader_account', busy ? null : () async {
               update(() { busy = true; error = null; });
               try {
                 final prepared = await widget.controller.prepareReaderAccount(email: email.text,
@@ -160,7 +161,7 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
                 if (dialogContext.mounted) update(() { busy = false; error = failure is ReaderAccountFailure
                     ? failure.message : 'Account settings could not be saved. Try again.'; });
               }
-            }, child: Text(tr(context, busy ? 'Checking…' : action == _AccountAction.register ? 'Create account' : 'Continue'))),
+            }), child: Text(tr(context, busy ? 'Checking…' : action == _AccountAction.register ? 'Create account' : 'Continue'))),
           ],
         ))));
       await Navigator.of(context, rootNavigator: true).push(route);
@@ -194,21 +195,21 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
                       semanticsLabel: tr(context, 'Temporary pairing QR code'))),
                   const SizedBox(height: 12),
                   SelectableText(pairing.code, textDirection: TextDirection.ltr),
-                  TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: pairing.code)); },
+                  TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_8', () async { await Clipboard.setData(ClipboardData(text: pairing.code)); }),
                     icon: const Icon(Icons.copy_outlined), label: Text(tr(context, 'Copy pairing code'))),
                   Text(tr(context, 'Expires in {seconds} seconds', args: {'seconds': seconds})),
                 ] else Text(tr(context, 'Pairing code expired. Create a new one.')),
                 if (error != null) Text(tr(context, error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ]))),
               actions: [
-                TextButton(onPressed: cancelling ? null : () => Navigator.of(dialogContext).pop(), child: Text(tr(context, 'Close'))),
-                if (!pairing.expired) FilledButton.tonal(onPressed: cancelling ? null : () async {
+                TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_9', cancelling ? null : () => Navigator.of(dialogContext).pop()), child: Text(tr(context, 'Close'))),
+                if (!pairing.expired) FilledButton.tonal(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.cancel_reader_pairing_code', cancelling ? null : () async {
                   update(() { cancelling = true; error = null; });
                   try {
                     await widget.controller.cancelReaderPairingCode();
                     if (dialogContext.mounted) Navigator.of(dialogContext).pop();
                   } catch (_) { if (dialogContext.mounted) update(() { cancelling = false; error = 'Pairing cancellation failed. The code still expires after five minutes.'; }); }
-                }, child: Text(tr(context, 'Cancel pairing'))),
+                }), child: Text(tr(context, 'Cancel pairing'))),
               ],
             );
           }));
@@ -243,12 +244,12 @@ class _ReaderAccountSettingsState extends State<ReaderAccountSettings> {
       Text(tr(context, email == null ? 'Keep a private backup, create an account, or connect another device.' : 'Connected account: {email}', args: {'email': email ?? ''})),
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        OutlinedButton(onPressed: _busy ? null : _checkStatus, child: Text(tr(context, 'Check account'))),
-        FilledButton.tonal(onPressed: _busy ? null : () => _openAccount(_AccountAction.register), child: Text(tr(context, 'Create account'))),
-        OutlinedButton(onPressed: _busy ? null : () => _openAccount(_AccountAction.login), child: Text(tr(context, 'Sign in'))),
-        OutlinedButton(onPressed: _busy ? null : () => _openAccount(_AccountAction.recover), child: Text(tr(context, 'Recover account'))),
-        OutlinedButton.icon(onPressed: _busy ? null : _showPairing, icon: const Icon(Icons.qr_code_rounded), label: Text(tr(context, 'Show pairing QR'))),
-        OutlinedButton(onPressed: _busy ? null : () => _openAccount(_AccountAction.pair), child: Text(tr(context, 'Enter pairing code'))),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.on_pressed_10', _busy ? null : _checkStatus), child: Text(tr(context, 'Check account'))),
+        FilledButton.tonal(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.open_account', _busy ? null : () => _openAccount(_AccountAction.register)), child: Text(tr(context, 'Create account'))),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.open_account_2', _busy ? null : () => _openAccount(_AccountAction.login)), child: Text(tr(context, 'Sign in'))),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.open_account_3', _busy ? null : () => _openAccount(_AccountAction.recover)), child: Text(tr(context, 'Recover account'))),
+        OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.show_pairing', _busy ? null : _showPairing), icon: const Icon(Icons.qr_code_rounded), label: Text(tr(context, 'Show pairing QR'))),
+        OutlinedButton(onPressed: ReaderAnalyticsService.instance.action('reader_account_settings.open_account_4', _busy ? null : () => _openAccount(_AccountAction.pair)), child: Text(tr(context, 'Enter pairing code'))),
       ]),
       if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr(context, _message!))),

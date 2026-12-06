@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -117,7 +118,11 @@ class MushafPageWidget extends StatelessWidget {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: _PageSurface(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isImagePage && settings.fullscreenReading ? 8 : 0,
+                        ),
+                        child: _PageSurface(
                         page: page,
                         appearance: appearance,
                         settings: settings,
@@ -128,6 +133,7 @@ class MushafPageWidget extends StatelessWidget {
                         smartHifzRevealed: smartHifzRevealed,
                         smartHifzEdition: smartHifzEdition,
                         smartHifzLineCount: smartHifzLineCount,
+                      ),
                       ),
                     ),
                     if (showPageNumbers && !isImagePage)
@@ -393,9 +399,9 @@ class _PageSurfaceState extends State<_PageSurface> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _isFocusModeManualMaskActive ? () {} : null,
+      onTap: ReaderAnalyticsService.instance.action('mushaf_page_widget.on_tap', _isFocusModeManualMaskActive ? () {} : null),
       onLongPressStart: _allowHoldReveal ? (_) => _setHifzReveal(true) : null,
-      onLongPressEnd: _allowHoldReveal ? (_) => _setHifzReveal(false) : null,
+      onLongPressEnd: ReaderAnalyticsService.instance.change('mushaf_page_widget.on_long_press_end', _allowHoldReveal ? (_) => _setHifzReveal(false) : null),
       onLongPressCancel: _allowHoldReveal ? () => _setHifzReveal(false) : null,
       child: Stack(
         children: [
@@ -569,7 +575,8 @@ class _ImagePageContent extends StatelessWidget {
           image: imageProvider,
           fit: BoxFit.contain,
           gaplessPlayback: true,
-          excludeFromSemantics: true,
+          excludeFromSemantics: false,
+          semanticLabel: tr(context, 'Scanned Quran page {page}. Use Listen for recitation; scan text is not available to the screen reader.', args: {'page': '${page.number}'}),
           filterQuality: FilterQuality.none,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             Widget image = child;
@@ -614,6 +621,7 @@ class _ImagePageContent extends StatelessWidget {
             return const ReaderSkeletonPage();
           },
           errorBuilder: (_, __, ___) {
+            ReaderAnalyticsService.instance.technicalResult('reader_page', 'failed');
             return PlaceholderQuranPage(
               page: page,
               appearance: appearance,

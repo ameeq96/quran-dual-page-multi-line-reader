@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/prayer_translations.dart';
@@ -59,7 +60,7 @@ class PrayerReminderBanner extends StatelessWidget {
                                     children: [
                                       if (service.playing)
                                         TextButton.icon(
-                                          onPressed: service.stop,
+                                          onPressed: ReaderAnalyticsService.instance.action('prayer_reminder_banner.on_pressed', service.stop),
                                           icon: const Icon(
                                             Icons.stop_rounded,
                                             size: 18,
@@ -69,10 +70,10 @@ class PrayerReminderBanner extends StatelessWidget {
                                           ),
                                         ),
                                       TextButton(
-                                        onPressed: () {
+                                        onPressed: ReaderAnalyticsService.instance.action('prayer_reminder_banner.on_pressed_2', () {
                                           service.stop();
                                           service.dismissCurrentEvent();
-                                        },
+                                        }),
                                         child: Text(
                                           prayerText(context, 'Dismiss'),
                                         ),

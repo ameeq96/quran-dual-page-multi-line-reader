@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -484,5 +485,47 @@ class ReaderHifzManualMask extends StatelessWidget {
         return content;
       },
     );
+  }
+}
+
+
+class ReaderPageHifzCover extends StatefulWidget {
+  const ReaderPageHifzCover({super.key, required this.enabled, required this.child, this.pageKey});
+  final bool enabled;
+  final Object? pageKey;
+  final Widget child;
+  @override
+  State<ReaderPageHifzCover> createState() => _ReaderPageHifzCoverState();
+}
+
+class _ReaderPageHifzCoverState extends State<ReaderPageHifzCover> {
+  bool _revealed = false;
+  @override
+  void didUpdateWidget(covariant ReaderPageHifzCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled || oldWidget.pageKey != widget.pageKey) _revealed = false;
+  }
+  @override
+  Widget build(BuildContext context) {
+    final hidden = widget.enabled && !_revealed;
+    return Stack(fit: StackFit.expand, children: [
+      ExcludeSemantics(excluding: hidden, child: IgnorePointer(ignoring: hidden,
+        child: Opacity(opacity: hidden ? 0 : 1, child: widget.child))),
+      if (hidden) Material(color: Theme.of(context).colorScheme.surface,
+        child: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+          mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.visibility_off_outlined, size: 44),
+            const SizedBox(height: 16),
+            Text(tr(context, 'Page hidden for Hifz'), textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            FilledButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_hifz_line_mask.on_pressed', () => setState(() => _revealed = true)),
+              icon: const Icon(Icons.visibility_outlined), label: Text(tr(context, 'Show page'))),
+          ])))),
+      if (widget.enabled && _revealed) PositionedDirectional(end: 8, bottom: 8,
+        child: SafeArea(top: false, child: FilledButton.tonalIcon(
+          onPressed: ReaderAnalyticsService.instance.action('reader_hifz_line_mask.on_pressed_2', () => setState(() => _revealed = false)),
+          icon: const Icon(Icons.visibility_off_outlined), label: Text(tr(context, 'Hide page'))))),
+    ]);
   }
 }

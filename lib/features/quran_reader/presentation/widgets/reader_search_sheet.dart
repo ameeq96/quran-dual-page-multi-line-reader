@@ -1,9 +1,12 @@
+import '../../../../core/services/reader_search_matcher.dart';
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../domain/models/quran_juz_navigation_entry.dart';
 import '../../domain/models/quran_surah_navigation_entry.dart';
@@ -90,6 +93,7 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
   late int _lastTabIndex;
   int _activeSearchToken = 0;
   String? _searchError;
+  final Map<bool, List<String>> _recentSearches = {};
   bool _surahLoading = false;
   bool _juzLoading = false;
   List<QuranSurahNavigationEntry> _surahResults =
@@ -99,6 +103,11 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
   @override
   void initState() {
     super.initState();
+    for (final isJuz in [false, true]) {
+      unawaited(ReaderSearchHistory.read(isJuz ? 'juz' : 'surah').then((value) {
+        if (mounted) setState(() => _recentSearches[isJuz] = value);
+      }));
+    }
     final normalizedInitialTab = widget.initialTab < 0
         ? 0
         : (widget.initialTab > 1 ? 1 : widget.initialTab);
@@ -116,6 +125,19 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _runActiveSearch();
     });
+  }
+
+  Widget _recentQueries(bool isJuz) {
+    final controller = isJuz ? _juzSearchController : _surahSearchController;
+    final recent = _recentSearches[isJuz] ?? const <String>[];
+    if (controller.text.isNotEmpty || recent.isEmpty) return const SizedBox.shrink();
+    return SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, children: [
+      for (final query in recent) ActionChip(avatar: const Icon(Icons.history, size: 16),
+        label: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onPressed: () { controller.text = query; _refreshNow(); }),
+      IconButton(tooltip: tr(context, 'Clear recent searches'), icon: const Icon(Icons.history_toggle_off),
+        onPressed: () { unawaited(ReaderSearchHistory.clear(isJuz ? 'juz' : 'surah')); setState(() => _recentSearches[isJuz] = const []); }),
+    ]));
   }
 
   void _refreshNow() {
@@ -295,7 +317,7 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                   SizedBox(height: sectionGap),
                 ],
                 Expanded(
-                  child: TabBarView(
+                  child: ReaderAnalyticsTabs(source: 'reader_search_sheet', child: TabBarView(
                     controller: _tabController,
                     physics: widget.showTabs
                         ? null
@@ -309,6 +331,8 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                             hintText: tr(context, 'Search surah name'),
                             dense: collapseTopChrome,
                           ),
+                          _recentQueries(false),
+                          if (_searchError != null) TextButton.icon(onPressed: _refreshNow, icon: const Icon(Icons.refresh_rounded), label: Text(tr(context, 'Retry'))),
                           SizedBox(height: fieldGap),
                           Expanded(
                             child: _ListSurface(
@@ -335,15 +359,25 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                                             final surah = filteredSurahs[index];
                                             return _ResultTile(
                                               leadingLabel: '${surah.id}',
-                                              title: surah.nameSimple,
-                                              subtitle:
-                                                  tr(context, '${surah.nameArabic} | Page ${widget.surahPageResolver(surah)}'),
-                                              trailing: surah.translatedName,
-                                              compact: compact,
-                                              onTap: () =>
-                                                  Navigator.of(context).pop(
-                                                widget.surahPageResolver(surah),
+                                              title: ReaderMessages.of(context).surahName(
+                                                simple: surah.nameSimple,
+                                                arabic: surah.nameArabic,
                                               ),
+                                              subtitle: ReaderMessages.of(context).surahSearchSubtitle(
+                                                arabicName: surah.nameArabic,
+                                                page: widget.surahPageResolver(surah),
+                                              ),
+                                              // Urdu and Arabic rows are titled with the
+                                              // Arabic name, so the Latin spelling moves
+                                              // here in place of the English meaning.
+                                              trailing: ReaderLocalizationScope.of(context).textDirection == TextDirection.rtl
+                                                  ? surah.nameSimple
+                                                  : surah.translatedName,
+                                              compact: compact,
+                                              onTap: ReaderAnalyticsService.instance.action('reader_search_sheet.on_tap', () {
+                                                unawaited(ReaderSearchHistory.remember('surah', _surahSearchController.text));
+                                                Navigator.of(context).pop(widget.surahPageResolver(surah));
+                                              })!,
                                             );
                                           },
                                         ),
@@ -359,6 +393,8 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                             hintText: tr(context, 'Search sipara'),
                             dense: collapseTopChrome,
                           ),
+                          _recentQueries(true),
+                          if (_searchError != null) TextButton.icon(onPressed: _refreshNow, icon: const Icon(Icons.refresh_rounded), label: Text(tr(context, 'Retry'))),
                           SizedBox(height: fieldGap),
                           Expanded(
                             child: _ListSurface(
@@ -386,14 +422,17 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                                             return _ResultTile(
                                               leadingLabel: '${juz.number}',
                                               title: tr(context, 'Sipara ${juz.number}'),
-                                              subtitle:
-                                                  tr(context, '${juz.name} | ${juz.nameArabic} | Page ${widget.juzPageResolver(juz)}'),
+                                              subtitle: ReaderMessages.of(context).juzSearchSubtitle(
+                                                name: juz.name,
+                                                arabicName: juz.nameArabic,
+                                                page: widget.juzPageResolver(juz),
+                                              ),
                                               trailing: 'Juz',
                                               compact: compact,
-                                              onTap: () =>
-                                                  Navigator.of(context).pop(
-                                                widget.juzPageResolver(juz),
-                                              ),
+                                              onTap: ReaderAnalyticsService.instance.action('reader_search_sheet.on_tap_2', () {
+                                                unawaited(ReaderSearchHistory.remember('juz', _juzSearchController.text));
+                                                Navigator.of(context).pop(widget.juzPageResolver(juz));
+                                              })!,
                                             );
                                           },
                                         ),
@@ -402,7 +441,7 @@ class _ReaderSearchContentState extends State<ReaderSearchContent>
                         ],
                       ),
                     ],
-                  ),
+                  )),
                 ),
               ],
             ),
@@ -461,7 +500,7 @@ class _SearchTabSwitcher extends StatelessWidget {
                       selected: controller.index == index,
                       compact: compact,
                       veryCompact: veryCompact,
-                      onTap: () => controller.animateTo(index),
+                      onTap: ReaderAnalyticsService.instance.action('reader_search_sheet.animate_to', () => controller.animateTo(index))!,
                     ),
                   ),
                 );
@@ -509,7 +548,7 @@ class _SearchTabChip extends StatelessWidget {
 
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadii.md),
-      onTap: onTap,
+      onTap: ReaderAnalyticsService.instance.action('reader_search_sheet.on_tap_3', onTap),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
@@ -555,7 +594,7 @@ class _SearchTabChip extends StatelessWidget {
                     color: foreground,
                     fontWeight: FontWeight.w700,
                     fontSize: veryCompact ? 13 : (compact ? 14 : 15),
-                    height: 1.1,
+                    height: AppTheme.scriptLineHeight(1.1),
                   ),
                 ),
               ),
@@ -721,42 +760,46 @@ class _ResultTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
-            height: 1.32,
+            height: AppTheme.scriptLineHeight(1.32),
           ),
         ),
         trailing: SizedBox(
-          width: compact ? 72 : 96,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: theme.dividerColor.withValues(alpha: 0.34),
+          width: compact ? 96 : 112,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerEnd,
+            child: SizedBox(
+              width: compact ? 96 : 112,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: theme.dividerColor.withValues(alpha: 0.34),
+                  ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Text(
-                  tr(context, trailing),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    tr(context, trailing),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-        onTap: onTap,
+        onTap: ReaderAnalyticsService.instance.action('reader_search_sheet.on_tap_4', onTap),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import 'reader_searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -40,6 +42,8 @@ class ReaderAudioPracticePanel extends StatefulWidget {
 }
 
 class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
+  final _fromAyah = TextEditingController();
+  final _toAyah = TextEditingController();
   final _a = TextEditingController(text: '00:00');
   final _b = TextEditingController(text: '00:10');
   int _repeats = 3;
@@ -49,6 +53,8 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
 
   @override
   void dispose() {
+    _fromAyah.dispose();
+    _toAyah.dispose();
     _a.dispose();
     _b.dispose();
     super.dispose();
@@ -100,6 +106,17 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ReaderSearchableDropdown<double>(
+                    initialValue: widget.service.playbackSpeed,
+                    decoration: InputDecoration(labelText: tr(context, 'Recitation speed')),
+                    items: [for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5])
+                      DropdownMenuItem(value: speed, child: Text('${speed}x'))],
+                    onChanged: ReaderAnalyticsService.instance.change('reader_audio_practice_panel.on_changed', practice.busy ? null : (speed) async {
+                      if (speed == null) return;
+                      try { await widget.service.setPlaybackSpeed(speed); if (mounted) setState(() {}); }
+                      catch (_) { if (mounted) setState(() => _error = 'Unable to change recitation speed.'); }
+                    })),
+                  const SizedBox(height: 12),
                   Text(tr(context, 'Audio practice'),
                       style: theme.textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w700)),
@@ -110,6 +127,39 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                       style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant)),
                   const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(child: TextField(controller: _fromAyah,
+                      enabled: loaded && !practice.active && !practice.busy,
+                      keyboardType: TextInputType.number, textDirection: TextDirection.ltr,
+                      decoration: InputDecoration(labelText: tr(context, 'From Ayah')))),
+                    const SizedBox(width: 12),
+                    Expanded(child: TextField(controller: _toAyah,
+                      enabled: loaded && !practice.active && !practice.busy,
+                      keyboardType: TextInputType.number, textDirection: TextDirection.ltr,
+                      decoration: InputDecoration(labelText: tr(context, 'To Ayah')))),
+                  ]),
+                  TextButton.icon(
+                    icon: const Icon(Icons.repeat_rounded),
+                    label: Text(tr(context, 'Use Ayah range')),
+                    onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed', !loaded || practice.active || practice.busy ? null : () {
+                      final first = int.tryParse(_fromAyah.text.trim());
+                      final last = int.tryParse(_toAyah.text.trim().isEmpty
+                          ? _fromAyah.text.trim() : _toAyah.text.trim());
+                      final chapter = widget.service.loadedChapterId;
+                      final start = first == null ? null : widget.service.practiceRangeForAyah('$chapter:$first');
+                      final end = last == null ? null : widget.service.practiceRangeForAyah('$chapter:$last');
+                      if (first == null || last == null || first < 1 || last < first || start == null || end == null || end.end <= start.start) {
+                        setState(() => _error = 'Ayah timings are unavailable for this range. Use A and B instead.');
+                        return;
+                      }
+                      setState(() { _error = null; _a.text = formatReaderAudioTime(start.start); _b.text = formatReaderAudioTime(end.end); });
+                    })),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(icon: const Icon(Icons.repeat_one_rounded), label: Text(tr(context, 'Repeat current Ayah')),
+                    onPressed: !loaded || range == null || practice.active || practice.busy ? null : () async {
+                      _a.text = formatReaderAudioTime(range.start); _b.text = formatReaderAudioTime(range.end);
+                      await _begin();
+                    }),
                   Row(children: [
                     Expanded(
                         child: TextField(
@@ -134,19 +184,19 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                   const SizedBox(height: 4),
                   Wrap(spacing: 8, children: [
                     TextButton(
-                        onPressed: !loaded || practice.active || practice.busy
+                        onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed_2', !loaded || practice.active || practice.busy
                             ? null
                             : () => _a.text = formatReaderAudioTime(Duration(
-                                milliseconds: widget.audio.positionMillis)),
+                                milliseconds: widget.audio.positionMillis))),
                         child: Text(tr(context, 'Set A here'))),
                     TextButton(
-                        onPressed: !loaded || practice.active || practice.busy
+                        onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed_3', !loaded || practice.active || practice.busy
                             ? null
                             : () => _b.text = formatReaderAudioTime(Duration(
-                                milliseconds: widget.audio.positionMillis)),
+                                milliseconds: widget.audio.positionMillis))),
                         child: Text(tr(context, 'Set B here'))),
                     TextButton(
-                        onPressed: !loaded ||
+                        onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed_4', !loaded ||
                                 range == null ||
                                 practice.active ||
                                 practice.busy
@@ -154,13 +204,13 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                             : () {
                                 _a.text = formatReaderAudioTime(range.start);
                                 _b.text = formatReaderAudioTime(range.end);
-                              },
+                              }),
                         child: Text(tr(context, 'Use current Ayah'))),
                   ]),
                   const SizedBox(height: 8),
                   Row(children: [
                     Expanded(
-                        child: DropdownButtonFormField<int>(
+                        child: ReaderSearchableDropdown<int>(
                             isExpanded: true,
                             initialValue: _repeats,
                             decoration: InputDecoration(
@@ -170,13 +220,13 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                                 DropdownMenuItem(
                                     value: value, child: Text('$value'))
                             ],
-                            onChanged: practice.active || practice.busy
+                            onChanged: ReaderAnalyticsService.instance.change('reader_audio_practice_panel.on_changed_2', practice.active || practice.busy
                                 ? null
                                 : (value) =>
-                                    setState(() => _repeats = value ?? 3))),
+                                    setState(() => _repeats = value ?? 3)))),
                     const SizedBox(width: 12),
                     Expanded(
-                        child: DropdownButtonFormField<int>(
+                        child: ReaderSearchableDropdown<int>(
                             isExpanded: true,
                             initialValue: _gapSeconds,
                             decoration: InputDecoration(
@@ -190,10 +240,10 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                                         args: {'seconds': value}), maxLines: 1,
                                         overflow: TextOverflow.ellipsis))
                             ],
-                            onChanged: practice.active || practice.busy
+                            onChanged: ReaderAnalyticsService.instance.change('reader_audio_practice_panel.on_changed_3', practice.active || practice.busy
                                 ? null
                                 : (value) =>
-                                    setState(() => _gapSeconds = value ?? 0))),
+                                    setState(() => _gapSeconds = value ?? 0)))),
                   ]),
                   const SizedBox(height: 14),
                   SizedBox(
@@ -201,9 +251,9 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                     child: FilledButton.tonal(
                         style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 48)),
-                        onPressed: !loaded || practice.active || practice.busy
+                        onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed_5', !loaded || practice.active || practice.busy
                             ? null
-                            : _begin,
+                            : _begin),
                         child: Text(tr(context, 'Start A–B practice'))),
                   ),
                   if (practice.active || practice.busy) ...[
@@ -213,7 +263,7 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                       child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
                               minimumSize: const Size(0, 48)),
-                          onPressed: () async {
+                          onPressed: ReaderAnalyticsService.instance.action('reader_audio_practice_panel.on_pressed_6', () async {
                             try {
                               await practice.cancel();
                               await widget.service.pause();
@@ -223,7 +273,7 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                                     'A–B practice stopped. Try loading the recitation again.');
                               }
                             }
-                          },
+                          }),
                           child: Text(tr(context, 'Cancel practice'))),
                     ),
                   ],
@@ -242,7 +292,7 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                               color: theme.colorScheme.onSurfaceVariant)),
                   ],
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<int>(
+                  ReaderSearchableDropdown<int>(
                       isExpanded: true,
                       initialValue: _sleepMinutes,
                       decoration: InputDecoration(
@@ -255,12 +305,22 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                                   value == 0 ? 'Off' : '{minutes} minutes',
                                   args: {'minutes': value})))
                       ],
-                      onChanged: (value) {
+                      onChanged: ReaderAnalyticsService.instance.change('reader_audio_practice_panel.on_changed_4', (value) {
                         setState(() => _sleepMinutes = value ?? 0);
                         practice.setSleepTimer(value == null || value == 0
                             ? null
                             : Duration(minutes: value));
-                      }),
+                      })),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(tr(context, 'Stop at end of Surah')),
+                    subtitle: Text(tr(context, 'Finish this Surah even when repeat is enabled.')),
+                    value: practice.stopAtEnd,
+                    onChanged: ReaderAnalyticsService.instance.change('reader_audio_practice_panel.on_changed_5', widget.audio.currentChapterId == null ? null : (enabled) async {
+                      try { await practice.setStopAtEnd(enabled); }
+                      catch (_) { if (mounted) setState(() => _error = 'Unable to save settings.'); }
+                    }),
+                  ),
                   if (remaining != null)
                     Padding(
                         padding: const EdgeInsets.only(top: 8),

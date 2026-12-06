@@ -4,6 +4,7 @@
 //   flutter test tool/home_snapshots/home_snapshots_test.dart --dart-define=HOME_SNAPSHOT_ARABIC=true
 // PNGs are written to build/home_snapshots/ (override the sub-folder with
 // --dart-define=HOME_SNAPSHOT_SET=before).
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -14,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:my_flutter_app/app/app_theme.dart';
 import 'package:my_flutter_app/app/reader_localization.dart';
+import 'package:my_flutter_app/core/prayer/prayer_calculator.dart';
+import 'package:my_flutter_app/core/prayer/prayer_models.dart';
+import 'package:my_flutter_app/core/prayer/prayer_reminder_service.dart';
 import 'package:my_flutter_app/core/storage/reader_preferences.dart';
 import 'package:my_flutter_app/features/quran_reader/data/models/reader_launch_state.dart';
 import 'package:my_flutter_app/features/quran_reader/data/repositories/quran_reader_repository.dart';
@@ -24,6 +28,7 @@ import 'package:my_flutter_app/features/quran_reader/domain/models/quran_chapter
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_juz_navigation_entry.dart';
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_navigation_marker.dart';
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_page.dart';
+import 'package:my_flutter_app/features/quran_reader/domain/models/quran_page_insight.dart';
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_reciter.dart';
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_spread.dart';
 import 'package:my_flutter_app/features/quran_reader/domain/models/quran_surah_navigation_entry.dart';
@@ -36,11 +41,13 @@ import 'package:my_flutter_app/features/quran_reader/domain/models/reader_settin
 import 'package:my_flutter_app/features/quran_reader/domain/models/reader_sync_snapshot.dart';
 import 'package:my_flutter_app/features/quran_reader/presentation/controllers/quran_reader_controller.dart';
 import 'package:my_flutter_app/features/quran_reader/presentation/screens/quran_home_screen.dart';
+import 'package:my_flutter_app/features/quran_reader/presentation/widgets/home/home_daily_cards.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _set = String.fromEnvironment('HOME_SNAPSHOT_SET', defaultValue: 'after');
 // Run a second time with --dart-define=HOME_SNAPSHOT_ARABIC=true to render
-// the Urdu configurations with an Arabic-script font.
+// the Urdu / Arabic / Roman Urdu configurations (bundled Nastaliq and Naskh
+// faces). The interface language is global, so they get their own process.
 const _arabicFonts = bool.fromEnvironment('HOME_SNAPSHOT_ARABIC');
 const _flutterFonts = r'C:\dev\flutter\bin\cache\artifacts\material_fonts';
 
@@ -65,6 +72,7 @@ class _Config {
     this.language = ReaderLanguage.english,
     this.textScale = 1,
     this.reduceMotion = false,
+    this.setup = false,
   });
   final String name;
   final Size size;
@@ -72,7 +80,34 @@ class _Config {
   final ReaderLanguage language;
   final double textScale;
   final bool reduceMotion;
+
+  /// A fresh install: no prayer location yet, and the rating card forced on
+  /// so its layout can be checked.
+  final bool setup;
 }
+
+// A fixed "now" for the daily cards: 19 days before 1 Ramadan 1448 in the
+// calculated calendar, mid-afternoon so Asr is the next prayer.
+DateTime _clock() => DateTime(2027, 1, 20, 14, 5);
+
+// Bundled page insights, so the Ayah of the day shows its real surah name,
+// translation and page.
+final Map<String, dynamic> _insights =
+    jsonDecode(
+          File(
+            'assets/quran_pages/quran_page_insights.json',
+          ).readAsStringSync(),
+        )
+        as Map<String, dynamic>;
+final Map<int, QuranPageInsight> _insightPages = {
+  for (final page in _insights['pages'] as List)
+    (page as Map<String, dynamic>)['pageNumber'] as int:
+        QuranPageInsight.fromJson(page),
+};
+final List<QuranChapterSummary> _chapters = [
+  for (final chapter in _insights['chapters'] as List)
+    QuranChapterSummary.fromJson(chapter as Map<String, dynamic>),
+];
 
 const _phone = Size(390, 844);
 const _small = Size(360, 640);
@@ -86,7 +121,15 @@ const _configs = <_Config>[
   _Config('phone_dark_ur', _phone, dark: true, language: ReaderLanguage.urdu),
   _Config('small_light_en', _small),
   _Config('small_dark_ur', _small, dark: true, language: ReaderLanguage.urdu),
+  _Config('small_light_ur', _small, language: ReaderLanguage.urdu),
+  _Config('phone_light_ar', _phone, language: ReaderLanguage.arabic),
+  _Config('small_light_ar', _small, language: ReaderLanguage.arabic),
+  _Config('phone_light_ru', _phone, language: ReaderLanguage.romanUrdu),
   _Config('small_light_en_bigtext', _small, textScale: 1.6),
+  _Config('phone_light_en_setup', _phone, setup: true),
+  _Config('small_light_en_setup_bigtext', _small, textScale: 1.6, setup: true),
+  _Config('small_light_ur_setup', _small, language: ReaderLanguage.urdu, setup: true),
+  _Config('phone_dark_ar_setup', _phone, dark: true, language: ReaderLanguage.arabic, setup: true),
   _Config('desktop_light_en', _desktop),
   _Config('desktop_dark_en', _desktop, dark: true),
   _Config('desktop_light_ur', _desktop, language: ReaderLanguage.urdu),
@@ -97,21 +140,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    if (_arabicFonts) {
-      // The test engine has no per-glyph system fallback, and the screen
-      // builds its own Theme, so for Urdu runs an Arabic-capable system font
-      // stands in for both brand families. Metrics differ slightly from a
-      // device, but text is real and RTL layout can be judged.
-      const segoe = [
-        r'C:\Windows\Fonts\segoeui.ttf',
-        r'C:\Windows\Fonts\segoeuib.ttf',
-      ];
-      await _loadFont('Outfit', segoe);
-      await _loadFont('WorkSans', segoe);
-    } else {
-      await _loadFont('Outfit', ['assets/fonts/Outfit.ttf']);
-      await _loadFont('WorkSans', ['assets/fonts/WorkSans.ttf']);
-    }
+    await _loadFont('Outfit', ['assets/fonts/Outfit.ttf']);
+    await _loadFont('WorkSans', ['assets/fonts/WorkSans.ttf']);
+    // Bundled script faces the theme falls back to for Urdu / Arabic.
+    await _loadFont('NotoNastaliqUrdu', ['assets/fonts/NotoNastaliqUrdu.ttf']);
+    await _loadFont('NotoNaskhArabic', ['assets/fonts/NotoNaskhArabic.ttf']);
     await _loadFont('MaterialIcons', [
       '$_flutterFonts\\MaterialIcons-Regular.otf',
     ]);
@@ -119,11 +152,6 @@ void main() {
       '$_flutterFonts\\Roboto-Regular.ttf',
       '$_flutterFonts\\Roboto-Medium.ttf',
       '$_flutterFonts\\Roboto-Bold.ttf',
-    ]);
-    // Arabic-script fallback for Urdu / Arabic UI strings.
-    await _loadFont('SegoeUI', [
-      r'C:\Windows\Fonts\segoeui.ttf',
-      r'C:\Windows\Fonts\segoeuib.ttf',
     ]);
   });
 
@@ -147,6 +175,15 @@ void main() {
       tester.view.devicePixelRatio = 2;
       tester.view.physicalSize = config.size * 2;
       addTearDown(tester.view.reset);
+
+      PrayerCalculator.initialize();
+      PrayerReminderService.instance
+        ..settings = config.setup
+            ? const PrayerSettings()
+            : PrayerSettings(location: prayerCities.first)
+        ..loaded = true;
+      debugForceHomeRatingCard = config.setup;
+      addTearDown(() => debugForceHomeRatingCard = false);
 
       late QuranReaderController controller;
       await tester.runAsync(() async {
@@ -176,11 +213,6 @@ void main() {
       addTearDown(controller.dispose);
 
       final boundaryKey = GlobalKey();
-      const fallback = ['SegoeUI', 'Roboto'];
-      ThemeData withFallback(ThemeData theme) => theme.copyWith(
-        textTheme: theme.textTheme.apply(fontFamilyFallback: fallback),
-      );
-
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundaryKey,
@@ -188,7 +220,7 @@ void main() {
             localization: ReaderLocalization.instance,
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: withFallback(AppTheme.light()),
+              theme: AppTheme.light(),
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
                   textScaler: TextScaler.linear(config.textScale),
@@ -199,13 +231,10 @@ void main() {
                 ),
                 child: Directionality(
                   textDirection: ReaderLocalization.instance.textDirection,
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(fontFamilyFallback: fallback),
-                    child: child!,
-                  ),
+                  child: child!,
                 ),
               ),
-              home: QuranHomeScreen(controller: controller),
+              home: QuranHomeScreen(controller: controller, clock: _clock),
             ),
           ),
         ),
@@ -254,7 +283,7 @@ void main() {
         final step = config.size.height * 0.82;
         var shot = 2;
         var offset = step;
-        while (shot <= 5) {
+        while (shot <= 8) {
           final target = offset.clamp(0.0, position.maxScrollExtent);
           position.jumpTo(target);
           await settle();
@@ -352,7 +381,15 @@ class _Repository implements QuranReaderRepository {
       case #compareEditions:
         return MushafEdition.values.toList();
       case #chapters:
-        return <QuranChapterSummary>[_chapter];
+        return _chapters;
+      case #canonicalPageForVerse:
+        final key = invocation.positionalArguments.first as String;
+        for (final page in _insightPages.values) {
+          if (page.verses.any((verse) => verse.verseKey == key)) {
+            return page.pageNumber;
+          }
+        }
+        return null;
       case #surahs:
       case #standardSurahs:
         return <QuranSurahNavigationEntry>[];
@@ -452,6 +489,10 @@ class _Repository implements QuranReaderRepository {
       case #chapterSummaryForId:
         return _chapter;
       case #pageInsightForPageNumber:
+        // Canonical text lookups only; scanned pages stay without insight.
+        return invocation.namedArguments[#preferImageMode] == false
+            ? _insightPages[invocation.positionalArguments.first as int]
+            : null;
       case #surahEntryForPage:
       case #juzEntryForPage:
         return null;

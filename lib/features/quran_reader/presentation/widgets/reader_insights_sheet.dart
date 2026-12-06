@@ -1,6 +1,9 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import 'reader_bookmarks_sheet.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../../../app/app_theme.dart';
@@ -241,7 +244,12 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ReaderSheetHeader(
-                  title: tr(context, chapter?.nameSimple ?? 'Reading insights'),
+                  title: chapter == null
+                      ? tr(context, 'Reading insights')
+                      : ReaderMessages.of(context).surahName(
+                          simple: chapter.nameSimple,
+                          arabic: chapter.nameArabic,
+                        ),
                   subtitle: tr(context, controller.studyScopeLabel),
                   showHandle: widget.showHandle,
                 ),
@@ -302,9 +310,9 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                         runSpacing: 10,
                         children: [
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.toggle_favorite_page', () {
                               controller.toggleFavoritePage();
-                            },
+                            }),
                             icon: Icon(
                               controller.isCurrentPageFavorite
                                   ? Icons.favorite_rounded
@@ -317,11 +325,11 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                             ),
                           ),
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.toggle_bookmark_current_page', () {
                               controller.toggleBookmarkCurrentPage(
                                 _selectedBookmarkFolder,
                               );
-                            },
+                            }),
                             icon: Icon(
                               controller.isCurrentPageBookmarked
                                   ? Icons.bookmark_rounded
@@ -360,17 +368,24 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
-                        children: controller.bookmarkFolders.map((folder) {
+                        children: [...controller.bookmarkFolders.map((folder) {
                           return ChoiceChip(
                             label: Text(folder),
                             selected: _selectedBookmarkFolder == folder,
-                            onSelected: (_) {
+                            onSelected: ReaderAnalyticsService.instance.change('reader_insights_sheet.on_selected', (_) {
                               setState(() {
                                 _selectedBookmarkFolder = folder;
                               });
-                            },
+                            }),
                           );
-                        }).toList(growable: false),
+                        }),
+                          ActionChip(avatar: const Icon(Icons.create_new_folder_outlined, size: 18),
+                            label: Text(tr(context, 'New bookmark folder')),
+                            onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.on_pressed', () async {
+                              final folder = await showReaderBookmarkFolderDialog(context, controller);
+                              if (mounted && folder != null) setState(() => _selectedBookmarkFolder = folder);
+                            })),
+                        ],
                       ),
                     ],
                   ),
@@ -399,15 +414,17 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                         min: 1,
                         max: 40,
                         divisions: 39,
-                        label: tr(context, '${_dailyTargetDraft.round()} pages'),
-                        onChanged: (value) {
+                        label: ReaderMessages.of(context).pages(
+                          _dailyTargetDraft.round(),
+                        ),
+                        onChanged: ReaderAnalyticsService.instance.change('reader_insights_sheet.on_changed', (value) {
                           setState(() {
                             _dailyTargetDraft = value;
                           });
-                        },
-                        onChangeEnd: (value) {
+                        }),
+                        onChangeEnd: ReaderAnalyticsService.instance.change('reader_insights_sheet.set_daily_target_pages', (value) {
                           widget.controller.setDailyTargetPages(value.round());
-                        },
+                        }),
                       ),
                       const SizedBox(height: 4),
                       Wrap(
@@ -504,7 +521,7 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                         children: controller.favoritePages.map((pageNumber) {
                           return InputChip(
                             label: Text(tr(context, 'Page $pageNumber')),
-                            onPressed: () => _openPage(pageNumber),
+                            onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.open_page', () => _openPage(pageNumber)),
                             onDeleted: () {
                               controller.toggleFavoritePage(pageNumber);
                             },
@@ -600,7 +617,7 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 48),
                           ),
-                          onPressed: _saveCurrentNote,
+                          onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.save_current_note', _saveCurrentNote),
                           icon: const Icon(Icons.edit_note_rounded),
                           label: Text(tr(context, 'Save note')),
                         ),
@@ -626,7 +643,7 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                         children: controller.readingHistory.map((entry) {
                           return ActionChip(
                             label: Text(tr(context, 'Page ${entry.pageNumber}')),
-                            onPressed: () => _openPage(entry.pageNumber),
+                            onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.open_page_2', () => _openPage(entry.pageNumber)),
                           );
                         }).toList(growable: false),
                       ),
@@ -677,7 +694,7 @@ class _PlanChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Chip(
       label: Text(
-        tr(context, '$days-day plan: $pagesPerDay pages/day'),
+        ReaderMessages.of(context).dayPlanPace(days, pagesPerDay),
       ),
     );
   }
@@ -768,9 +785,9 @@ class _FolderBookmarkGroup extends StatelessWidget {
               children: bookmarks.map((bookmark) {
                 return InputChip(
                   label: Text(bookmark.label),
-                  onPressed: () {
+                  onPressed: ReaderAnalyticsService.instance.action('reader_insights_sheet.on_pressed_2', () {
                     onOpenPage(bookmark.pageNumber);
-                  },
+                  }),
                   onDeleted: () {
                     onDelete(bookmark.pageNumber);
                   },
@@ -831,7 +848,7 @@ class _FutureTextSection extends StatelessWidget {
               }
               return SelectableText(
                 text,
-                style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                style: theme.textTheme.bodyMedium?.copyWith(height: AppTheme.scriptLineHeight(1.6)),
               );
             },
           ),

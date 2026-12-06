@@ -1,7 +1,9 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../controllers/quran_reader_controller.dart';
 import 'app_motion.dart';
@@ -55,7 +57,12 @@ class ReaderBottomDock extends StatelessWidget {
                     final isCurrentChapterPlaying = chapter != null &&
                         audio.currentChapterId == chapter.id &&
                         audio.isPlaying;
-                    final title = chapter?.nameSimple ?? 'Audio recitation';
+                    final title = chapter == null
+                        ? 'Audio recitation'
+                        : ReaderMessages.of(context).surahName(
+                            simple: chapter.nameSimple,
+                            arabic: chapter.nameArabic,
+                          );
                     final subtitle =
                         audio.selectedReciter?.displayName ?? 'Select reciter';
 
@@ -64,7 +71,7 @@ class ReaderBottomDock extends StatelessWidget {
                         icon: Icons.translate_rounded,
                         title: tr(context, 'Translation'),
                         subtitle: tr(context, 'Translation & reflection'),
-                        onTap: onOpenInsights,
+                        onTap: ReaderAnalyticsService.instance.action('reader_bottom_dock.on_tap', onOpenInsights)!,
                         compact: compact,
                         accentIndex: 1,
                         trailingLabel: 'Page ${controller.currentPageNumber}',
@@ -75,7 +82,7 @@ class ReaderBottomDock extends StatelessWidget {
                             : Icons.headphones_rounded,
                         title: title,
                         subtitle: subtitle,
-                        onTap: onOpenAudio,
+                        onTap: ReaderAnalyticsService.instance.action('reader_bottom_dock.on_tap_2', onOpenAudio)!,
                         compact: compact,
                         trailing: IconButton(
                           tooltip: tr(context, isCurrentChapterPlaying ? 'Pause' : 'Play'),
@@ -85,7 +92,7 @@ class ReaderBottomDock extends StatelessWidget {
                             height: 48,
                           ),
                           color: theme.colorScheme.primary,
-                          onPressed: chapter == null
+                          onPressed: ReaderAnalyticsService.instance.action('reader_bottom_dock.pause_audio', chapter == null
                               ? onOpenAudio
                               : () {
                                   if (isCurrentChapterPlaying) {
@@ -93,7 +100,7 @@ class ReaderBottomDock extends StatelessWidget {
                                   } else {
                                     controller.playCurrentSurah();
                                   }
-                                },
+                                }),
                           icon: Icon(
                             isCurrentChapterPlaying
                                 ? Icons.pause_circle_filled_rounded
@@ -174,7 +181,7 @@ class _DockActionTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: ReaderAnalyticsService.instance.action('reader_bottom_dock.on_tap_3', onTap),
           child: Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
               compact ? 10 : 12,

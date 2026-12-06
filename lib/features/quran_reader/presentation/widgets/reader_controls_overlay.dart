@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
@@ -46,7 +47,7 @@ class ReaderControlsOverlay extends StatelessWidget {
                   helper: 'Move forward',
                   icon: Icons.arrow_back_rounded,
                   enabled: canGoNext,
-                  onPressed: onNext,
+                  onPressed: ReaderAnalyticsService.instance.action('reader_controls_overlay.on_pressed', onNext)!,
                   compact: compact,
                 ),
               ),
@@ -58,7 +59,7 @@ class ReaderControlsOverlay extends StatelessWidget {
                   helper: 'Go back',
                   icon: Icons.arrow_forward_rounded,
                   enabled: canGoPrevious,
-                  onPressed: onPrevious,
+                  onPressed: ReaderAnalyticsService.instance.action('reader_controls_overlay.on_pressed_2', onPrevious)!,
                   compact: compact,
                 ),
               ),
@@ -152,7 +153,7 @@ class _ReaderEdgeButton extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(6),
               child: FilledButton.tonalIcon(
-                onPressed: enabled ? onPressed : null,
+                onPressed: ReaderAnalyticsService.instance.action('reader_controls_overlay.on_pressed_3', enabled ? onPressed : null),
                 icon: Icon(
                   icon,
                   size: compact ? 20 : 22,

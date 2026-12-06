@@ -1,14 +1,21 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import 'reader_practice_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 
 import '../../../../app/reader_localization.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../app/reader_messages.dart';
+import '../../../../core/daily/daily_ayah.dart' show withoutFootnoteMarkers;
 import '../../../../core/services/quran_study_binary_export.dart';
 import '../../../../core/services/quran_study_export.dart';
+import '../../../../core/storage/reader_profile_store.dart';
+import '../../data/services/reader_companion_store.dart';
 import '../../data/services/quran_study_data_source.dart';
 import '../../domain/models/quran_study_models.dart';
 import '../controllers/quran_reader_controller.dart';
 import '../widgets/app_page_header.dart';
+import '../widgets/ayah_share.dart';
 
 class QuranStudyScreen extends StatefulWidget {
   const QuranStudyScreen({super.key, this.initialVerseKey = '1:1', this.controller});
@@ -22,6 +29,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
   final _source = QuranStudyDataSource();
   late final TextEditingController _reference;
   final _note = TextEditingController();
+  final _verseResultKey = GlobalKey();
   QuranStudyVerse? _verse;
   QuranStudyCollection? _collection;
   bool _duas = true;
@@ -29,6 +37,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
   bool _onlineBusy = false;
   bool _exporting = false;
   bool _urdu = false;
+  bool _compareTranslations = false;
   String? _error;
   int _selection = 0;
 
@@ -38,6 +47,37 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
     _reference = TextEditingController(text: widget.initialVerseKey);
     _urdu = ReaderLocalization.instance.language == ReaderLanguage.urdu;
     _initialize();
+  }
+
+  Future<void> _saveToCollection() async {
+    final reference = _verse?.reference;
+    if (reference == null) return;
+    final store = ReaderCompanionStore(profileId: ReaderProfileStore.instance.activeId);
+    try {
+      await store.load();
+      if (!mounted) return;
+      final names = store.collections.keys.toList();
+      final selected = await showDialog<int>(context: context, builder: (context) => SimpleDialog(
+        title: Text(tr(context, 'Save to Ayah collection')), children: [
+          for (var i = 0; i < names.length; i++) SimpleDialogOption(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed', () => Navigator.pop(context, i)), child: Text(names[i])),
+          SimpleDialogOption(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_2', () => Navigator.pop(context, names.length)), child: Text(tr(context, 'New Ayah collection'))),
+        ]));
+      if (selected == null || !mounted) return;
+      String name;
+      if (selected == names.length) {
+        final input = TextEditingController();
+        final result = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+          title: Text(tr(context, 'New Ayah collection')), content: TextField(controller: input, maxLength: 40, autofocus: true),
+          actions: [TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_3', () => Navigator.pop(context)), child: Text(tr(context, 'Cancel'))),
+            FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_4', () => Navigator.pop(context, input.text.trim())), child: Text(tr(context, 'Save')))]));
+        WidgetsBinding.instance.addPostFrameCallback((_) => input.dispose());
+        if (result == null || !mounted) return;
+        name = result; await store.createCollection(name);
+      } else { name = names[selected]; }
+      await store.addVerse(name, reference);
+      if (mounted) _notice('Ayah saved to your collection.');
+    } catch (_) { if (mounted) _notice('Unable to save Ayah collection. Your saved data is kept.'); }
+    finally { store.dispose(); }
   }
 
   Future<void> _initialize() async {
@@ -59,6 +99,19 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
         _selection++; _onlineBusy = false; _verse = verse;
         _reference.text = verse.reference; _error = null;
       });
+      if (!initial) {
+        FocusScope.of(context).unfocus();
+        final selection = _selection;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final resultContext = _verseResultKey.currentContext;
+          if (!mounted || selection != _selection || resultContext == null) return;
+          Scrollable.ensureVisible(resultContext,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero : const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        });
+      }
     } on FormatException {
       if (initial && reference != '1:1') { _openReference('1:1'); return; }
       _notice('Enter a valid Surah:Ayah reference.');
@@ -77,12 +130,12 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
               Row(children: [
                 Expanded(child: Text(_rootLabel(context, english: 'Root search', urdu: 'مادّے کی تلاش', arabic: 'البحث بالجذر'),
                   style: Theme.of(context).textTheme.titleLarge)),
-                IconButton(onPressed: () => Navigator.pop(context),
+                IconButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_5', () => Navigator.pop(context)),
                   tooltip: tr(context, 'Close'), icon: const Icon(Icons.close_rounded)),
               ]),
               Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 SelectableText(root, textDirection: TextDirection.rtl,
-                  style: Theme.of(context).textTheme.headlineSmall),
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
                 Text(_rootLabel(context, english: '${references.length} Ayahs',
                   urdu: '${references.length} آیات', arabic: '${references.length} آية')),
               ]),
@@ -104,8 +157,8 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                 subtitle: Padding(padding: const EdgeInsets.only(top: 8),
                   child: Text(verse.arabic, textDirection: TextDirection.rtl, textAlign: TextAlign.right,
                     maxLines: 3, overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.7))),
-                onTap: () => Navigator.pop(context, verse.reference)),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.7, fontFamilyFallback: AppTheme.sourceArabicFontFallback))),
+                onTap: ReaderAnalyticsService.instance.action('quran_study_screen.on_tap', () => Navigator.pop(context, verse.reference))),
               const Divider(height: 1),
             ]);
           }, childCount: references.length)),
@@ -167,6 +220,21 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
     finally { if (mounted) setState(() => _exporting = false); }
   }
 
+  /// Shares the selected Ayah as a designed image (no study note).
+  Future<void> _shareImage() async {
+    final verse = _verse;
+    if (verse == null || _exporting) return;
+    final urdu = _urdu;
+    setState(() => _exporting = true);
+    try {
+      await shareAyahAsImage(context,
+        verseKey: verse.reference, arabic: verse.arabic,
+        surahName: ReaderLocalizationScope.of(context).properName(verse.chapterName),
+        translation: urdu ? withoutFootnoteMarkers(verse.urdu) : verse.english,
+        translationKind: urdu ? AyahShareTranslation.urdu : AyahShareTranslation.english);
+    } finally { if (mounted) setState(() => _exporting = false); }
+  }
+
   Future<void> _showSources() async {
     final license = await _source.licenses();
     if (!mounted) return;
@@ -184,7 +252,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
           const SelectableText('https://api-docs.quran.com/legal/developer-terms/'),
           const SizedBox(height: 16), SelectableText(license),
         ]))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr(context, 'Close')))],
+      actions: [TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_6', () => Navigator.pop(context)), child: Text(tr(context, 'Close')))],
     ));
   }
 
@@ -194,7 +262,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    if (controller == null) return _buildStudy(context);
+    if (controller == null) return ReaderAnalyticsScreen(name: 'quran_study', child: _buildStudy(context));
     return AnimatedBuilder(animation: Listenable.merge([
       controller.settingsListenable, controller.experienceListenable,
     ]), builder: (context, _) {
@@ -223,7 +291,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
               icon: Icons.auto_stories_outlined,
               compact: true,
               onBack: AppPageHeader.popAction(context),
-              actions: [IconButton(onPressed: _loading ? null : _showSources,
+              actions: [IconButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.show_sources', _loading ? null : _showSources),
                 tooltip: tr(context, 'Sources and licenses'), icon: const Icon(Icons.info_outline_rounded))],
             ),
           )),
@@ -231,7 +299,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
         Expanded(child: _loading ? const Center(child: CircularProgressIndicator())
         : _error != null ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(padding: const EdgeInsets.all(24), child: Text(tr(context, _error!))),
-          FilledButton(onPressed: _initialize, child: Text(tr(context, 'Try again'))),
+          FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_7', _initialize), child: Text(tr(context, 'Try again'))),
         ])) : SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
           child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -242,47 +310,66 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
               Row(children: [Expanded(child: TextField(controller: _reference,
                 textDirection: TextDirection.ltr, keyboardType: TextInputType.text,
                 decoration: InputDecoration(labelText: tr(context, 'Surah:Ayah'), hintText: '2:201',
-                  border: const OutlineInputBorder()), onSubmitted: _openReference)),
-                const SizedBox(width: 10), FilledButton(onPressed: () => _openReference(_reference.text), child: Text(tr(context, 'Open')))]),
+                  border: const OutlineInputBorder()), onSubmitted: ReaderAnalyticsService.instance.change('quran_study_screen.open_reference', _openReference))),
+                const SizedBox(width: 10), FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.open_reference_2', () => _openReference(_reference.text)), child: Text(tr(context, 'Open')))]),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: () => _showAyahComparison(context),
+                onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.show_ayah_comparison', () => _showAyahComparison(context)),
                 icon: const Icon(Icons.compare_arrows_rounded),
                 label: Text(_rootLabel(context, english: 'Compare Ayahs',
                   urdu: 'آیات کا موازنہ', arabic: 'مقارنة الآيات')),
               ),
               const SizedBox(height: 24),
               Wrap(spacing: 8, children: [
-                ChoiceChip(label: Text(tr(context, 'Quranic duas')), selected: _duas, onSelected: (_) => setState(() => _duas = true)),
-                ChoiceChip(label: Text(tr(context, 'Topics')), selected: !_duas, onSelected: (_) => setState(() => _duas = false)),
+                ChoiceChip(label: Text(tr(context, 'Quranic duas')), selected: _duas, onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.on_selected', (_) => setState(() => _duas = true))),
+                ChoiceChip(label: Text(tr(context, 'Topics')), selected: !_duas, onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.on_selected_2', (_) => setState(() => _duas = false))),
               ]),
               const SizedBox(height: 10),
               Text(tr(context, 'Curated references. Read each complete Ayah in its context.'), style: theme.textTheme.bodySmall),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: quranStudyCollections.where((item) => item.isDua == _duas).map((item) => ChoiceChip(
                 label: Text(tr(context, item.title)), selected: _collection?.id == item.id,
-                onSelected: (_) { setState(() => _collection = item); _openReference(item.references.first); })).toList()),
+                onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.open_reference_3', (_) { setState(() => _collection = item); _openReference(item.references.first); }))).toList()),
               if (_collection != null) ...[
                 const SizedBox(height: 14),
                 Wrap(spacing: 8, runSpacing: 8, children: _collection!.references.map((reference) => ActionChip(
-                  label: Text(reference), onPressed: () => _openReference(reference))).toList()),
+                  label: Text(reference), onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.open_reference_4', () => _openReference(reference)))).toList()),
               ],
               if (verse != null) ...[
                 const SizedBox(height: 24),
-                Card(child: Padding(padding: const EdgeInsets.all(22), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Card(key: _verseResultKey, child: Padding(padding: const EdgeInsets.all(22), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text('${verse.chapterName} · ${verse.reference}', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 18),
                   SelectableText(verse.arabic, textDirection: TextDirection.rtl, textAlign: TextAlign.right,
                     style: theme.textTheme.headlineSmall?.copyWith(
-                        fontSize: (theme.textTheme.headlineSmall?.fontSize ?? 24) * 1.25, height: 1.9)),
+                        fontSize: (theme.textTheme.headlineSmall?.fontSize ?? 24) * 1.25, height: 1.9, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
                   const Divider(height: 32),
                   Wrap(spacing: 8, children: [
-                    ChoiceChip(label: Text(tr(context, 'English')), selected: !_urdu, onSelected: (_) => setState(() => _urdu = false)),
-                    ChoiceChip(label: Text(tr(context, 'Urdu')), selected: _urdu, onSelected: (_) => setState(() => _urdu = true)),
+                    ChoiceChip(label: Text(tr(context, 'English')), selected: !_urdu, onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.on_selected_3', (_) => setState(() => _urdu = false))),
+                    ChoiceChip(label: Text(tr(context, 'Urdu')), selected: _urdu, onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.on_selected_4', (_) => setState(() => _urdu = true))),
                   ]),
                   const SizedBox(height: 12),
-                  SelectableText(_urdu ? verse.urdu : verse.english, textDirection: _urdu ? TextDirection.rtl : TextDirection.ltr,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.7)),
+                  SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,
+                    title: Text(tr(context, 'Compare translations')), value: _compareTranslations,
+                    onChanged: ReaderAnalyticsService.instance.change('quran_study_screen.on_changed', (value) => setState(() => _compareTranslations = value))),
+                  if (_compareTranslations) ...[
+                    Text(tr(context, 'The same Ayah in the two bundled translations. Sources: Quran.com resources 84 and 97.'), style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 12),
+                    LayoutBuilder(builder: (context, constraints) {
+                      Widget translation(String title, String text, TextDirection direction) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Text(tr(context, title), style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8), SelectableText(text, textDirection: direction,
+                            style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
+                        ]);
+                      final english = translation('English', verse.english, TextDirection.ltr);
+                      final urdu = translation('Urdu', verse.urdu, TextDirection.rtl);
+                      return constraints.maxWidth >= 650
+                        ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: english), const SizedBox(width: 24), Expanded(child: urdu)])
+                        : Column(children: [english, const Divider(height: 28), urdu]);
+                    }),
+                  ] else SelectableText(_urdu ? verse.urdu : verse.english, textDirection: _urdu ? TextDirection.rtl : TextDirection.ltr,
+                    style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
                   const SizedBox(height: 18),
                   TextField(controller: _note, minLines: 3, maxLines: 6, maxLength: 2000,
                     maxLengthEnforcement: MaxLengthEnforcement.enforced,
@@ -292,11 +379,18 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                     style: theme.textTheme.bodySmall),
                   const SizedBox(height: 18),
                   Wrap(spacing: 10, runSpacing: 10, children: [
-                    OutlinedButton.icon(onPressed: _exporting ? null : () => _export(pdf: false),
+                    OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_8', () => Navigator.push<void>(context,MaterialPageRoute(
+                      builder:(_)=>ReaderPracticeScreen(controller:widget.controller,initialReference:verse.reference)))),
+                      icon:const Icon(Icons.edit_note),label:Text(tr(context,'Save personal action'))),
+                    OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.save_to_collection', _saveToCollection),
+                      icon: const Icon(Icons.collections_bookmark_outlined), label: Text(tr(context, 'Save to Ayah collection'))),
+                    FilledButton.tonalIcon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.share_image', _exporting ? null : _shareImage),
+                      icon: const Icon(Icons.ios_share_rounded), label: Text(ReaderMessages.of(context).shareAsImage)),
+                    OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.export', _exporting ? null : () => _export(pdf: false)),
                       icon: const Icon(Icons.image_outlined), label: Text(tr(context, 'Share PNG card'))),
-                    OutlinedButton.icon(onPressed: _exporting ? null : () => _export(pdf: true),
+                    OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.export_2', _exporting ? null : () => _export(pdf: true)),
                       icon: const Icon(Icons.picture_as_pdf_outlined), label: Text(tr(context, 'Export PDF'))),
-                    if (_collection != null) OutlinedButton.icon(onPressed: _exporting ? null : () => _export(pdf: true, collection: true),
+                    if (_collection != null) OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.export_3', _exporting ? null : () => _export(pdf: true, collection: true)),
                       icon: const Icon(Icons.collections_bookmark_outlined), label: Text(tr(context, 'Export collection PDF'))),
                   ]),
                   if (_exporting) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
@@ -306,7 +400,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                 const SizedBox(height: 8),
                 Text(tr(context, 'All roots and word forms are available offline. Al-Fatihah also includes offline English meanings and pronunciation.')),
                 const SizedBox(height: 10),
-                FilledButton.tonalIcon(onPressed: _onlineBusy ? null : _loadMeanings,
+                FilledButton.tonalIcon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_9', _onlineBusy ? null : _loadMeanings),
                   icon: const Icon(Icons.cloud_download_outlined), label: Text(tr(context, _urdu ? 'Load Urdu meanings online' : 'Load English meanings online'))),
                 if (_onlineBusy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
                 const SizedBox(height: 14),
@@ -398,8 +492,8 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
           errorText: first ? _firstError : _secondError,
           errorMaxLines: 3,
         ),
-        onChanged: _inputChanged,
-        onSubmitted: (_) => _compare(),
+        onChanged: ReaderAnalyticsService.instance.change('quran_study_screen.on_changed_2', _inputChanged),
+        onSubmitted: ReaderAnalyticsService.instance.change('quran_study_screen.on_submitted', (_) => _compare()),
       );
 
   Widget _card(QuranStudyVerse verse) {
@@ -416,7 +510,7 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
             const SizedBox(height: 14),
             SelectableText(verse.arabic, textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
-              style: theme.textTheme.headlineSmall?.copyWith(height: 1.9)),
+              style: theme.textTheme.headlineSmall?.copyWith(height: 1.9, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
             const Divider(height: 28),
             Text(_t('English · Quran.com resource 84',
               'انگریزی · Quran.com ماخذ 84', 'الإنجليزية · مصدر Quran.com 84'),
@@ -431,7 +525,7 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
             const SizedBox(height: 8),
             SelectableText(verse.urdu, textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
-              style: theme.textTheme.bodyLarge?.copyWith(height: 1.7)),
+              style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
           ],
         ),
       ),
@@ -457,7 +551,7 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
                     style: Theme.of(context).textTheme.titleLarge)),
                   IconButton(
                     tooltip: _t('Close', 'بند کریں', 'إغلاق'),
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_10', () => Navigator.of(context).pop()),
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ]),
@@ -489,7 +583,7 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: FilledButton.icon(
-                        onPressed: _compare,
+                        onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_11', _compare),
                         icon: const Icon(Icons.compare_arrows_rounded),
                         label: Text(_t('Compare', 'موازنہ کریں', 'مقارنة')),
                       ),
@@ -537,7 +631,7 @@ class _WordCard extends StatelessWidget {
     return Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
       Text('${word.position}', style: theme.textTheme.labelSmall),
       const SizedBox(height: 6),
-      SelectableText(word.arabic, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 27, height: 1.6)),
+      SelectableText(word.arabic, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 27, height: 1.6, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
       if (word.transliteration != null) Padding(padding: const EdgeInsets.only(top: 6),
         child: SelectableText(word.transliteration!, textDirection: TextDirection.ltr, textAlign: TextAlign.center)),
       const SizedBox(height: 8),
@@ -549,8 +643,8 @@ class _WordCard extends StatelessWidget {
         textAlign: TextAlign.center, style: const TextStyle(fontSize: 18))
       else Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center,
         children: roots.map((root) => ActionChip(
-          label: Text(root, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18)),
-          onPressed: () => onRootSelected(root))).toList()),
+          label: Text(root, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
+          onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_12', () => onRootSelected(root)))).toList()),
       if (word.partOfSpeech.isNotEmpty) Text(word.partOfSpeech, textDirection: TextDirection.ltr,
         textAlign: TextAlign.center, style: theme.textTheme.labelSmall),
     ])));

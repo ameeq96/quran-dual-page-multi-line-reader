@@ -1,3 +1,5 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -178,7 +180,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         runSpacing: 6,
         children: [
           OutlinedButton.icon(
-            onPressed: _busy ? null : () => _speakDevice(text),
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed', _busy ? null : () => _speakDevice(text)),
             icon: const Icon(Icons.record_voice_over_outlined),
             label: Text(
               _t(
@@ -189,7 +191,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             ),
           ),
           TextButton.icon(
-            onPressed: _stopAudio,
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio', _stopAudio),
             icon: const Icon(Icons.stop_rounded),
             label: Text(_t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
           ),
@@ -206,7 +208,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
   );
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => ReaderAnalyticsScreen(name: 'worship_learning', child:  AnimatedBuilder(
     animation: Listenable.merge([widget.store, ReaderLocalization.instance]),
     builder: (context, _) => Directionality(
       textDirection: ReaderLocalization.instance.textDirection,
@@ -220,7 +222,6 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             ),
             bottom: TabBar(
               isScrollable: true,
-              tabAlignment: TabAlignment.center,
               tabs: [
                 Tab(text: _t('Azkar', 'اذکار', 'الأذكار')),
                 Tab(text: _t('Kids learning', 'بچوں کے اسباق', 'تعلّم الصغار')),
@@ -247,8 +248,8 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                         ),
                         const SizedBox(height: 12),
                         FilledButton(
-                          onPressed: () =>
-                              setState(() => _loading = widget.store.load()),
+                          onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_2', () =>
+                              setState(() => _loading = widget.store.load())),
                           child: Text(
                             _t('Retry', 'دوبارہ کوشش', 'إعادة المحاولة'),
                           ),
@@ -259,13 +260,13 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                 );
               if (snapshot.connectionState != ConnectionState.done)
                 return const Center(child: CircularProgressIndicator());
-              return TabBarView(children: [_azkar(), _kids(), _guide()]);
+              return ReaderAnalyticsTabs(source: 'worship_learning_screen', child: TabBarView(children: [_azkar(), _kids(), _guide()]));
             },
           ),
         ),
       ),
     ),
-  );
+  ));
 
   Widget _page(String key, List<Widget> children) => Align(
     alignment: Alignment.topCenter,
@@ -296,7 +297,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         border: Border.all(color: theme.dividerColor),
         boxShadow: AppDecor.of(context).cardShadow,
       ),
-      child: child,
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 
@@ -305,7 +306,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
     child: Text(
       text,
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        height: 1.6,
+        height: AppTheme.scriptLineHeight(1.6),
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
@@ -317,7 +318,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
   );
 
   Widget _reference(WorshipReference reference) => TextButton.icon(
-    onPressed: () => showDialog<void>(
+    onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.copy', () => showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
@@ -344,18 +345,18 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () => _run(
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.run', () => _run(
               () => Clipboard.setData(ClipboardData(text: reference.url)),
-            ),
+            )),
             child: Text(_t('Copy link', 'لنک کاپی کریں', 'نسخ الرابط')),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_3', () => Navigator.pop(context)),
             child: Text(_t('Close', 'بند کریں', 'إغلاق')),
           ),
         ],
       ),
-    ),
+    )),
     icon: const Icon(Icons.menu_book_outlined, size: 17),
     label: Text(reference.label),
   );
@@ -369,23 +370,23 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         children: [
           if (widget.onReadSurah != null)
             OutlinedButton.icon(
-              onPressed: _busy
+              onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.run_2', _busy
                   ? null
                   : () => _run(() async {
                       await _stopAudio();
                       await widget.onReadSurah!(id);
-                    }),
+                    })),
               icon: const Icon(Icons.auto_stories_outlined),
               label: Text(_t('Read Surah', 'سورت پڑھیں', 'قراءة السورة')),
             ),
           if (widget.onPlaySurah != null)
             OutlinedButton.icon(
-              onPressed: _busy
+              onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.run_3', _busy
                   ? null
                   : () => _run(() async {
                       _stopDeviceSpeech();
                       await widget.onPlaySurah!(id);
-                    }),
+                    })),
               icon: const Icon(Icons.play_arrow_rounded),
               label: Text(
                 _t('Listen to qari', 'قاری کو سنیں', 'الاستماع للقارئ'),
@@ -393,7 +394,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             ),
           if (widget.onStopAudio != null)
             TextButton.icon(
-              onPressed: _stopAudio,
+              onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio_2', _stopAudio),
               icon: const Icon(Icons.stop_rounded),
               label: Text(_t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
             ),
@@ -441,7 +442,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
     ),
     Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String>(
+      child: ReaderSearchableDropdown<String>(
         initialValue: _group,
         decoration: InputDecoration(labelText: _t('When', 'وقت', 'الوقت')),
         isExpanded: true,
@@ -449,12 +450,16 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
           for (final entry in worshipDhikrGroups.entries)
             DropdownMenuItem(value: entry.key, child: Text(_copy(entry.value))),
         ],
-        onChanged: (value) {
+        onChanged: ReaderAnalyticsService.instance.change('worship_learning_screen.on_changed', (value) {
           if (value != null) setState(() => _group = value);
-        },
+        }),
       ),
     ),
-    for (final dhikr in worshipAzkar.where((item) => item.group == _group))
+    if (_group == 'duas') _note(_t(
+      'These are general supplications. The counter records your practice; it does not prescribe a repetition count. Meanings are summaries.',
+      'یہ عام دعائیں ہیں۔ گنتی صرف آپ کی مشق کا ریکارڈ ہے، کوئی مقررہ شرعی تعداد نہیں۔ معانی خلاصے ہیں۔',
+      'هذه أدعية عامة. العداد لتسجيل ممارستك ولا يحدد عددا شرعيا للتكرار. المعاني ملخصات.')),
+    for (final dhikr in (_group == 'duas' ? worshipDuas : worshipAzkar).where((item) => item.group == _group))
       _dhikr(dhikr),
   ]);
 
@@ -466,21 +471,14 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _heading(_copy(item.title)),
-          SizedBox(
-            width: double.infinity,
-            child: SelectableText(
-              item.arabic,
-              textDirection: TextDirection.rtl,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 30, height: 1.8),
-            ),
-          ),
-          _note(_copy(item.meaning)),
           const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: (count / item.target).clamp(0, 1),
-            borderRadius: BorderRadius.circular(8),
-            minHeight: 6,
+          Semantics(
+            container: true,
+            child: LinearProgressIndicator(
+              value: (count / item.target).clamp(0, 1),
+              borderRadius: BorderRadius.circular(8),
+              minHeight: 6,
+            ),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -490,11 +488,11 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             children: [
               FilledButton.icon(
                 key: ValueKey('dhikr-count-${item.id}'),
-                onPressed: _busy || done
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.run_4', _busy || done
                     ? null
                     : () => _run(
                         () => widget.store.setTasbeeh(item.id, count + 1),
-                      ),
+                      )),
                 icon: Icon(done ? Icons.check_rounded : Icons.add_rounded),
                 label: Text(
                   '${done ? _t('Completed', 'مکمل', 'اكتمل') : _t('Count', 'گنیں', 'عدّ')} · $count/${item.target}',
@@ -502,27 +500,49 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
               ),
               IconButton(
                 tooltip: _t('Undo one', 'ایک کم کریں', 'إنقاص واحد'),
-                onPressed: _busy || count == 0
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.run_5', _busy || count == 0
                     ? null
                     : () => _run(
                         () => widget.store.setTasbeeh(item.id, count - 1),
-                      ),
+                      )),
                 icon: const Icon(Icons.remove_rounded),
               ),
               TextButton(
-                onPressed: _busy || count == 0
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.reset_counter', _busy || count == 0
                     ? null
-                    : () => _resetCounter(item),
+                    : () => _resetCounter(item)),
                 child: Text(_t('Reset', 'ری سیٹ', 'تصفير')),
               ),
             ],
           ),
-          if (item.surahId != null) ...[
-            const SizedBox(height: 10),
-            _surahActions(item.surahId!),
-          ] else
-            _deviceVoiceControls(item.arabic),
-          _reference(item.reference),
+          ExpansionTile(
+            key: PageStorageKey('dhikr-reading-${item.id}'),
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(_t('Read & listen', 'پڑھیں اور سنیں', 'اقرأ واستمع')),
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: SelectableText(
+                  item.arabic,
+                  textDirection: TextDirection.rtl,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    height: 1.8,
+                    fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+                  ),
+                ),
+              ),
+              _note(_copy(item.meaning)),
+              if (item.surahId != null) ...[
+                const SizedBox(height: 10),
+                _surahActions(item.surahId!),
+              ] else
+                _deviceVoiceControls(item.arabic),
+              _reference(item.reference),
+            ],
+          ),
         ],
       ),
     );
@@ -544,11 +564,11 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_4', () => Navigator.pop(context, false)),
             child: Text(_t('Cancel', 'منسوخ', 'إلغاء')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_5', () => Navigator.pop(context, true)),
             child: Text(_t('Reset', 'ری سیٹ', 'تصفير')),
           ),
         ],
@@ -605,9 +625,9 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                   children: [
                     for (final letter in lesson.letters)
                       InkWell(
-                        onTap: worshipLetterNames.containsKey(letter)
+                        onTap: ReaderAnalyticsService.instance.action('worship_learning_screen.show_letter', worshipLetterNames.containsKey(letter)
                             ? () => _showLetter(letter)
-                            : null,
+                            : null),
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -622,7 +642,11 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                           ),
                           child: Text(
                             letter,
-                            style: const TextStyle(fontSize: 34),
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontFamilyFallback:
+                                  AppTheme.sourceArabicFontFallback,
+                            ),
                           ),
                         ),
                       ),
@@ -643,14 +667,14 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                 ),
               ),
               value: widget.store.completedLessons.contains(lesson.id),
-              onChanged: _busy
+              onChanged: ReaderAnalyticsService.instance.change('worship_learning_screen.run_6', _busy
                   ? null
                   : (value) => _run(
                       () => widget.store.setLessonComplete(
                         lesson.id,
                         value == true,
                       ),
-                    ),
+                    )),
             ),
             _reference(lesson.reference),
           ],
@@ -682,7 +706,10 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             child: Text(
               target,
               textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 48),
+              style: const TextStyle(
+                fontSize: 48,
+                fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+              ),
             ),
           ),
           Wrap(
@@ -691,7 +718,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             children: [
               for (final choice in choices)
                 OutlinedButton(
-                  onPressed: () => setState(() => _quizLetter = choice),
+                  onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_6', () => setState(() => _quizLetter = choice)),
                   child: Text(choice, style: const TextStyle(fontSize: 28)),
                 ),
             ],
@@ -712,10 +739,10 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             ),
             if (_quizLetter == target)
               TextButton.icon(
-                onPressed: () => setState(() {
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.on_pressed_7', () => setState(() {
                   _quizIndex++;
                   _quizLetter = null;
-                }),
+                })),
                 icon: const Icon(Icons.arrow_forward_rounded),
                 label: Text(_t('Next letter', 'اگلا حرف', 'الحرف التالي')),
               ),
@@ -726,22 +753,13 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
   }
 
   Widget _guide() => _page('worship-guide', [
-    _hero(
-      Icons.menu_book_outlined,
-            _t('Choose your school', 'اپنی فقہ منتخب کریں', 'اختر مذهبك'),
-            _t(
-              'No school is selected automatically. This choice is shared with your worship records.',
-              'کوئی فقہ خودکار منتخب نہیں ہوتی۔ یہ انتخاب عبادت کے ریکارڈ میں بھی استعمال ہوتا ہے۔',
-              'لا يُختار مذهب تلقائيًا. يُستخدم هذا الاختيار أيضًا في سجلات عبادتك.',
-            ),
-    ),
     _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Room for the floating label only; keeps the card padding even.
           const SizedBox(height: 4),
-          DropdownButtonFormField<String>(
+          ReaderSearchableDropdown<String>(
             key: ValueKey(widget.store.fiqh),
             initialValue: widget.store.fiqh,
             isExpanded: true,
@@ -756,14 +774,23 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                   child: Text(_schoolName(school)),
                 ),
             ],
-            onChanged: _busy
+            onChanged: ReaderAnalyticsService.instance.change('worship_learning_screen.run_7', _busy
                 ? null
                 : (value) {
                     if (value != null) _run(() => widget.store.setFiqh(value));
-                  },
+                  }),
           ),
         ],
       ),
+    ),
+    _hero(
+      Icons.menu_book_outlined,
+            _t('Choose your school', 'اپنی فقہ منتخب کریں', 'اختر مذهبك'),
+            _t(
+              'No school is selected automatically. This choice is shared with your worship records.',
+              'کوئی فقہ خودکار منتخب نہیں ہوتی۔ یہ انتخاب عبادت کے ریکارڈ میں بھی استعمال ہوتا ہے۔',
+              'لا يُختار مذهب تلقائيًا. يُستخدم هذا الاختيار أيضًا في سجلات عبادتك.',
+            ),
     ),
     if (widget.store.fiqh == null)
       _note(
@@ -798,12 +825,12 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                 ChoiceChip(
                   label: Text(_t('Wuzu', 'وضو', 'الوضوء')),
                   selected: _wudu,
-                  onSelected: (_) => setState(() => _wudu = true),
+                  onSelected: ReaderAnalyticsService.instance.change('worship_learning_screen.on_selected', (_) => setState(() => _wudu = true)),
                 ),
                 ChoiceChip(
                   label: Text(_t('Namaz', 'نماز', 'الصلاة')),
                   selected: !_wudu,
-                  onSelected: (_) => setState(() => _wudu = false),
+                  onSelected: ReaderAnalyticsService.instance.change('worship_learning_screen.on_selected_2', (_) => setState(() => _wudu = false)),
                 ),
               ],
             ),
@@ -819,7 +846,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
               _guidePicture(step),
               Text(
                 _copy(step.description),
-                style: const TextStyle(height: 1.6),
+                style: TextStyle(height: AppTheme.scriptLineHeight(1.6)),
               ),
               _reference(step.reference),
             ],
@@ -864,12 +891,18 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                   Text(
                     letter,
                     textDirection: TextDirection.rtl,
-                    style: const TextStyle(fontSize: 64),
+                    style: const TextStyle(
+                      fontSize: 64,
+                      fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+                    ),
                   ),
                   Text(
                     worshipLetterNames[letter]!,
                     textDirection: TextDirection.rtl,
-                    style: const TextStyle(fontSize: 28),
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+                    ),
                   ),
                   _deviceVoiceControls(worshipLetterNames[letter]!),
                 ],
@@ -877,10 +910,10 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             ),
             actions: [
               TextButton(
-                onPressed: () {
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_device_speech', () {
                   _stopDeviceSpeech();
                   Navigator.pop(context);
-                },
+                }),
                 child: Text(_t('Close', 'بند کریں', 'إغلاق')),
               ),
             ],

@@ -1,6 +1,8 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -223,9 +225,17 @@ class ReaderDashboardContent extends StatelessWidget {
                 AppPageHeader(
                   eyebrow: tr(context, 'YOUR READING JOURNAL'),
                   title: tr(context, 'A steady connection.'),
-                  subtitle: tr(context, chapter == null
-                      ? 'Continue from page ${controller.currentPageNumber}.'
-                      : 'Continue from ${chapter.nameSimple} - Page ${controller.currentPageNumber}.'),
+                  subtitle: chapter == null
+                      ? ReaderMessages.of(context).continueFromPage(
+                          controller.currentPageNumber,
+                        )
+                      : ReaderMessages.of(context).continueFromSurahPage(
+                          ReaderMessages.of(context).surahName(
+                            simple: chapter.nameSimple,
+                            arabic: chapter.nameArabic,
+                          ),
+                          controller.currentPageNumber,
+                        ),
                   icon: Icons.auto_stories_rounded,
                   compact: showHandle,
                   backTooltip: tr(context, 'Back'),
@@ -245,56 +255,56 @@ class ReaderDashboardContent extends StatelessWidget {
                             _QuickActionButton(
                               icon: Icons.insights_outlined,
                               label: tr(context, 'Plans'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenGrowthHub),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed', () =>
+                                  _handleAction(context, onOpenGrowthHub))!,
                             ),
                           _QuickActionButton(
                             icon: Icons.search_rounded,
                             label: tr(context, 'Search'),
-                            onPressed: () =>
-                                _handleAction(context, onOpenSearch),
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_2', () =>
+                                _handleAction(context, onOpenSearch))!,
                           ),
                           if (controller.isInsightsEnabled)
                             _QuickActionButton(
                               icon: Icons.auto_stories_outlined,
                               label: tr(context, 'Insights'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenInsights),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_3', () =>
+                                  _handleAction(context, onOpenInsights))!,
                             ),
                           if (controller.isAudioEnabled)
                             _QuickActionButton(
                               icon: Icons.headphones_rounded,
                               label: tr(context, 'Audio'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenAudio),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_4', () =>
+                                  _handleAction(context, onOpenAudio))!,
                             ),
                           if (controller.isAiStudioEnabled)
                             _QuickActionButton(
                               icon: Icons.auto_awesome_rounded,
                               label: tr(context, 'AI Studio'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenAiStudio),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_5', () =>
+                                  _handleAction(context, onOpenAiStudio))!,
                             ),
                           if (controller.isPageStripEnabled)
                             _QuickActionButton(
                               icon: Icons.photo_library_outlined,
                               label: tr(context, 'Pages'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenPageStrip),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_6', () =>
+                                  _handleAction(context, onOpenPageStrip))!,
                             ),
                           if (controller.isCompareEnabled)
                             _QuickActionButton(
                               icon: Icons.compare_rounded,
                               label: tr(context, 'Compare'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenCompare),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_7', () =>
+                                  _handleAction(context, onOpenCompare))!,
                             ),
                           if (controller.isKanzulStudyEnabled)
                             _QuickActionButton(
                               icon: Icons.translate_rounded,
                               label: tr(context, 'Kanzul study'),
-                              onPressed: () =>
-                                  _handleAction(context, onOpenKanzulStudy),
+                              onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_8', () =>
+                                  _handleAction(context, onOpenKanzulStudy))!,
                             ),
                         ],
                       ),
@@ -318,11 +328,16 @@ class ReaderDashboardContent extends StatelessWidget {
                         children: [
                           _InfoPill(
                             label: tr(context, 'Streak'),
-                            value: '${controller.readingStreakCount} ${controller.readingStreakCount == 1 ? 'day' : 'days'}',
+                            value: ReaderMessages.of(context).dayCount(
+                              controller.readingStreakCount,
+                            ),
                           ),
                           _InfoPill(
                             label: tr(context, 'Today'),
-                            value: controller.dailyProgressSummaryLabel,
+                            value: ReaderMessages.of(context).pagesOfTarget(
+                              controller.dailyProgressPages,
+                              controller.dailyTargetPages,
+                            ),
                           ),
                           _InfoPill(
                             label: tr(context, 'Favorites'),
@@ -340,7 +355,7 @@ class ReaderDashboardContent extends StatelessWidget {
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        tr(context, controller.dailyProgressStatusLabel),
+                        _dailyStatus(context),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: controller.isDailyTargetComplete
                               ? theme.colorScheme.primary
@@ -392,7 +407,10 @@ class ReaderDashboardContent extends StatelessWidget {
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
                             label: Text(
-                              tr(context, '$days days: ${controller.plannedPagesPerDay(days)} pages/day'),
+                              ReaderMessages.of(context).planPace(
+                                days,
+                                controller.plannedPagesPerDay(days),
+                              ),
                             ),
                           );
                         }).toList(growable: false),
@@ -433,10 +451,10 @@ class ReaderDashboardContent extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  onPressed: () => _handlePageOpen(
+                                  onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_9', () => _handlePageOpen(
                                     context,
                                     bookmark.pageNumber,
-                                  ),
+                                  )),
                                 );
                               }).toList(growable: false),
                             ),
@@ -448,8 +466,8 @@ class ReaderDashboardContent extends StatelessWidget {
                         children: controller.favoritePages.map((pageNumber) {
                           return ActionChip(
                             label: Text(tr(context, 'Page $pageNumber')),
-                            onPressed: () =>
-                                _handlePageOpen(context, pageNumber),
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_10', () =>
+                                _handlePageOpen(context, pageNumber)),
                           );
                         }).toList(growable: false),
                       ),
@@ -473,42 +491,42 @@ class ReaderDashboardContent extends StatelessWidget {
                         runSpacing: 10,
                         children: [
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.copy_to_clipboard', () {
                               _copyToClipboard(
                                 context,
                                 controller.buildCurrentPageReference(),
                                 'Current page reference copied.',
                               );
-                            },
+                            }),
                             icon: const Icon(Icons.copy_rounded),
                             label: Text(tr(context, 'Copy page ref')),
                           ),
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.copy_to_clipboard_2', () {
                               _copyToClipboard(
                                 context,
                                 controller.buildReadingSummary(),
                                 'Reading summary copied.',
                               );
-                            },
+                            }),
                             icon: const Icon(Icons.summarize_outlined),
                             label: Text(tr(context, 'Copy summary')),
                           ),
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.share_text', () {
                               _shareText(
                                 context,
                                 controller.buildReadingSummary(),
                                 subject: 'Mushaf Reader summary',
                               );
-                            },
+                            }),
                             icon: const Icon(Icons.share_outlined),
                             label: Text(tr(context, 'Share summary')),
                           ),
                           FilledButton.tonalIcon(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.share_notes_export', () {
                               _shareNotesExport(context);
-                            },
+                            }),
                             icon: const Icon(Icons.upload_file_outlined),
                             label: Text(tr(context, 'Export notes')),
                           ),
@@ -597,7 +615,27 @@ class ReaderDashboardContent extends StatelessWidget {
   }
 
   String _shortDay(BuildContext context, int weekday) {
-    return MaterialLocalizations.of(context).narrowWeekdays[weekday % 7];
+    return ReaderMessages.of(context).narrowWeekday(
+      weekday,
+      platform: MaterialLocalizations.of(context).narrowWeekdays[weekday % 7],
+    );
+  }
+
+  /// Today's progress in words; mirrors the controller's status label.
+  String _dailyStatus(BuildContext context) {
+    final messages = ReaderMessages.of(context);
+    if (controller.dailyProgressPages <= 0) {
+      return tr(context, 'Not started yet');
+    }
+    if (controller.dailyProgressExtraPages > 0) {
+      return messages.targetCompleteWithExtra(
+        controller.dailyProgressExtraPages,
+      );
+    }
+    if (controller.isDailyTargetComplete) {
+      return tr(context, 'Target complete');
+    }
+    return messages.pagesLeft(controller.dailyProgressRemainingPages);
   }
 }
 
@@ -717,7 +755,7 @@ class _QuickActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return OutlinedButton.icon(
-      onPressed: onPressed,
+      onPressed: ReaderAnalyticsService.instance.action('reader_dashboard_sheet.on_pressed_11', onPressed),
       style: OutlinedButton.styleFrom(
         alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),

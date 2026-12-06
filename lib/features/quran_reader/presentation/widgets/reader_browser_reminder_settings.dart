@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -65,8 +66,8 @@ class _ReaderBrowserReminderSettingsState extends State<ReaderBrowserReminderSet
         title: Text(tr(context, 'Background notifications')),
         subtitle: Text(tr(context, 'Use the same reminder time when this tab is closed.')),
         value: service.enabled,
-        onChanged: service.busy || (!service.enabled && !service.configured) ? null : (value) => service.setEnabled(value,
-          hour: widget.hour, minute: widget.minute, language: ReaderLocalization.instance.language.name),
+        onChanged: ReaderAnalyticsService.instance.change('reader_browser_reminder_settings.on_changed', service.busy || (!service.enabled && !service.configured) ? null : (value) => service.setEnabled(value,
+          hour: widget.hour, minute: widget.minute, language: ReaderLocalization.instance.language.name)),
       ),
       Text(tr(context, service.error ?? (service.configured
           ? 'Requires notification permission and an internet connection. Chrome must be allowed to run in the background.'
@@ -75,7 +76,7 @@ class _ReaderBrowserReminderSettingsState extends State<ReaderBrowserReminderSet
           color: service.error == null ? Theme.of(context).colorScheme.onSurfaceVariant : Theme.of(context).colorScheme.error)),
       if (service.busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
       if (!service.busy && (service.error != null || !service.configured))
-        TextButton.icon(onPressed: service.refresh, icon: const Icon(Icons.refresh_rounded),
+        TextButton.icon(onPressed: ReaderAnalyticsService.instance.action('reader_browser_reminder_settings.on_pressed', service.refresh), icon: const Icon(Icons.refresh_rounded),
           label: Text(tr(context, 'Check again'))),
     ]);
   }

@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -109,7 +110,7 @@ class HomeHeroCard extends StatelessWidget {
                 (theme.textTheme.headlineLarge?.fontSize ?? 32) *
                 (compact ? 0.94 : 1.2),
             fontWeight: FontWeight.w700,
-            height: 1.1,
+            height: AppTheme.scriptLineHeight(1.1),
           ),
         ),
         const SizedBox(height: 8),
@@ -201,7 +202,7 @@ class HomeHeroCard extends StatelessWidget {
       ),
     );
 
-    final button = _ResumeButton(onPressed: onResume, expand: compact);
+    final button = _ResumeButton(onPressed: ReaderAnalyticsService.instance.action('home_hero_card.on_pressed', onResume)!, expand: compact);
 
     // Where the page preview sits, so the painted halo lines up behind it.
     final focalFromEnd = pad + bookWidth / 2 + 6;
@@ -450,7 +451,7 @@ class _ResumeButton extends StatelessWidget {
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onPressed,
+            onTap: ReaderAnalyticsService.instance.action('home_hero_card.on_tap', onPressed),
             splashColor: decor.onGold.withValues(alpha: 0.12),
             highlightColor: decor.onGold.withValues(alpha: 0.06),
             child: Semantics(

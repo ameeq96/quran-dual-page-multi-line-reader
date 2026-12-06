@@ -12,6 +12,11 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    if (project.name in ['audio_service', 'share_plus']) {
+        project.afterEvaluate {
+            project.android.compileSdkVersion rootProject.project(':app').android.compileSdk
+        }
+    }
 }
 
 tasks.register("clean", Delete) {

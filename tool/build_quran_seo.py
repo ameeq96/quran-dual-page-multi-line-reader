@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -20,6 +22,13 @@ CORPUS_PATH = "assets/quran_pages/quranic-corpus-morphology-0.4.txt"
 INSIGHTS_PATH = "assets/quran_pages/quran_page_insights.json"
 NAVIGATION_PATH = "assets/quran_pages/quran_navigation_index_16_line.json"
 DECODER_PATH = "lib/features/quran_reader/data/services/quran_study_data_source.dart"
+HOME_PATH = "web/index.html"
+HUB_PATH = "web/surah/index.html"
+# Records the day each page's bytes last changed, so sitemap <lastmod> is honest and builds stay reproducible.
+LASTMOD_PATH = "tool/quran_seo_lastmod.json"
+SITE_NAME = "Quran Reading"
+OG_IMAGE = SITE + "/icons/Icon-512.png"
+REVELATION = {"makkah": ("Makkah", "Makkan"), "madinah": ("Madinah", "Madinan")}
 BUCKWALTER = {
     "'": "ء", ">": "أ", "&": "ؤ", "<": "إ", "}": "ئ", "A": "ا", "b": "ب", "p": "ة",
     "t": "ت", "v": "ث", "j": "ج", "H": "ح", "x": "خ", "d": "د", "*": "ذ", "r": "ر",
@@ -87,11 +96,40 @@ def load_content(root: Path) -> tuple[list[dict], dict[tuple[int, int], str], st
         filename = str(anchor.get("tajScanStartPage") or anchor["standardStartPage"])
         digits = re.search(r"\d+", filename)
         require(digits is not None, "Navigation anchor has no page number")
-        chapter["readerPage"] = min(548, max(1, int(digits.group()) - 1))
+        chapter["scanStartPage"] = int(digits.group())
+        # The reader numbers its 548 pages from the scan after the cover, so page N shows scan N + 1.
+        chapter["readerPage"] = min(548, max(1, chapter["scanStartPage"] - 1))
+        chapter["translatedName"] = chapter["translatedName"].strip()
+        require(chapter["revelationPlace"] in REVELATION, "Unknown revelation place")
+        for key in ("juz", "hizb", "ruku", "manzil"):
+            chapter[key] = set()
+        chapter["insightVerses"] = 0
+    require([chapter["scanStartPage"] for chapter in chapters] == sorted(chapter["scanStartPage"] for chapter in chapters),
+            "16-line Surah anchors are not in page order")
+    for page in insights["pages"]:
+        for verse in page["verses"]:
+            chapter = chapters[verse["chapterId"] - 1]
+            chapter["insightVerses"] += 1
+            for key, field in (("juz", "juzNumber"), ("hizb", "hizbNumber"), ("ruku", "rukuNumber"), ("manzil", "manzilNumber")):
+                require(isinstance(verse[field], int) and verse[field] > 0, f"Invalid {field}: {verse['verseKey']}")
+                chapter[key].add(verse[field])
+    for chapter in chapters:
+        require(chapter["insightVerses"] == chapter["versesCount"], f"Page insight Ayah count mismatch: chapter {chapter['id']}")
+        for key, limit in (("juz", 30), ("hizb", 60), ("manzil", 7)):
+            values = sorted(chapter[key])
+            require(values == list(range(values[0], values[-1] + 1)) and values[-1] <= limit,
+                    f"Noncontiguous {key} numbers: chapter {chapter['id']}")
+            chapter[key] = values
+        chapter["rukuCount"] = len(chapter.pop("ruku"))
+        first_page, last_page = chapter["pages"]
+        require(1 <= first_page <= last_page <= 604, f"Invalid standard page range: chapter {chapter['id']}")
+    require(sum(chapter["rukuCount"] for chapter in chapters) == 558, "Expected 558 Rukus")
 
     heading = "LOCATION\tFORM\tTAG\tFEATURES"
     require(corpus.count(heading) == 1, "Missing or repeated Corpus column heading")
     copyright_block, rows = corpus.split(heading, 1)
+    # A Windows checkout may hold the Corpus file with CRLF line endings; keep the generated pages identical everywhere.
+    copyright_block = copyright_block.replace("\r\n", "\n")
     require("Copyright (C) 2011 Kais Dukes" in copyright_block, "Corpus copyright notice missing")
     require("Copyright (C) 2008-2009 Tanzil.info" in copyright_block, "Tanzil copyright notice missing")
     require("Creative Commons BY-ND 3.0 Unported" in copyright_block, "Tanzil license notice missing")
@@ -138,6 +176,7 @@ def load_content(root: Path) -> tuple[list[dict], dict[tuple[int, int], str], st
     for chapter in chapters:
         actual = sum(reference[0] == chapter["id"] for reference in verses)
         require(actual == chapter["versesCount"], f"Ayah count mismatch: chapter {chapter['id']}")
+        chapter["wordCount"] = sum(len(words) for reference, words in segments.items() if reference[0] == chapter["id"])
     summary = {
         "surahs": len(chapters),
         "ayahs": len(verses),
@@ -165,109 +204,494 @@ def surah_url(chapter: dict) -> str:
     return f"{SITE}/surah/{chapter['slug']}/"
 
 
+def span(values: list[int]) -> str:
+    return str(values[0]) if values[0] == values[-1] else f"{values[0]}–{values[-1]}"
+
+
+def counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def meaning_of(chapter: dict) -> str | None:
+    """Returns the bundled English name, unless it only repeats the transliteration."""
+    letters = lambda value: re.sub(r"[^a-z]", "", value.lower())
+    meaning = chapter["translatedName"]
+    return None if letters(meaning) == letters(chapter["nameSimple"]) else meaning
+
+
+def reader_link(chapter: dict) -> str:
+    return f"/?surah={chapter['id']}"
+
+
+def arabic_span(text: str) -> str:
+    return f'<span lang="ar" dir="rtl">{escaped(text)}</span>'
+
+
+def render_head(title: str, description: str, canonical: str, schema: dict, links: str = "") -> str:
+    return f'''<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{escaped(title)}</title>
+  <meta name="description" content="{escaped(description)}">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="{canonical}">
+{links}  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/icons/Icon-192.png">
+  <link rel="stylesheet" href="/quick_reader.css">
+  <meta name="theme-color" content="#163d35">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{SITE_NAME}">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="{escaped(title)}">
+  <meta property="og:description" content="{escaped(description)}">
+  <meta property="og:url" content="{canonical}">
+  <meta property="og:image" content="{OG_IMAGE}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Quran Reading app icon">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{escaped(title)}">
+  <meta name="twitter:description" content="{escaped(description)}">
+  <meta name="twitter:image" content="{OG_IMAGE}">
+  <meta name="twitter:image:alt" content="Quran Reading app icon">
+  <script type="application/ld+json">{json_script(schema)}</script>
+</head>'''
+
+
+WEBSITE_REF = {"@type": "WebSite", "@id": SITE + "/#website", "url": SITE + "/", "name": SITE_NAME}
+SITE_HEADER = '''  <header class="seo-site-header">
+    <a class="seo-site-brand" href="/">Quran Reading</a>
+    <nav aria-label="Site"><a href="/">Reader</a> <a href="/surah/">All Surahs</a> <a href="/reader-guide/">Reader guide</a> <a href="/about/">About</a></nav>
+  </header>'''
+SITE_FOOTER = '''  <footer class="seo-site-footer" style="max-width:980px;margin:20px auto;padding:16px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:1.7">
+    <nav aria-label="Help and policies" style="display:flex;flex-wrap:wrap;gap:8px 18px"><a href="/reader-guide/">Reader guide</a><a href="/about/">About</a><a href="/contact/">Contact</a><a href="/content-sources/">Content sources</a><a href="/privacy-policy/">Privacy</a><a href="/terms-of-service/">Terms</a></nav>
+  </footer>'''
+ATTRIBUTION = '''      <p>Arabic text: <a href="https://tanzil.info">Tanzil.info</a> (Uthmani v1.0.2), Copyright (C) 2008-2009, <a href="https://creativecommons.org/licenses/by-nd/3.0/">CC BY-ND 3.0</a>. Bundled source: <a href="https://corpus.quran.com">Quranic Arabic Corpus</a> (morphology v0.4), Copyright (C) 2011 Kais Dukes, GNU General Public License with the source terms of use.</p>
+      <p>Surah names, Ayah counts and Juz, Hizb, Manzil, Ruku and page positions come from the Quran.com API v4 data bundled with the app.</p>'''
+
+
+INFO_PAGES = (
+    {
+        "slug": "about", "heading": "About Quran Reading", "schemaType": "AboutPage",
+        "title": "About Quran Reading and the Mushaf Reader | Quran Reading",
+        "description": "Learn about Quran Reading, the web companion to the Opplexify LLC Android app, with original Mushaf pages, practical navigation and offline reading tools.",
+        "intro": "A familiar Mushaf, with practical tools for reading on the web.",
+        "sections": (
+            ("A companion to your reading", """<p>Quran Reading is the web companion to the Quran Pak Dual Page Reader Android app, whose publisher is Opplexify LLC. The website brings familiar scanned Mushaf pages together with Surah and Juz navigation, saved reading progress and offline page storage.</p><p>The main reader displays scanned pages. The default experience uses the 16-line edition, with other available editions selected in the reader. Different editions can have different page layouts and page numbers.</p>"""),
+            ("How this website is organized", """<p>The interactive reader remains the main website experience. Separate Arabic Surah pages offer a text-based reference and a route back to the Mushaf reader. The core reader does not require visitors to create an account.</p><p>Our reader guide explains this website's controls and storage behavior. Hifz practice and learning tools support personal practice; they do not certify recitation or replace a trusted Quran teacher.</p>"""),
+            ("Sources and support", """<p>Arabic reference text, scans, translations and recordings are separate resources with their own sources and terms. See <a href="/content-sources/">Content sources and corrections</a> for the existing text attributions and how to report an issue.</p><p>For technical questions, privacy requests or rights inquiries, contact <a href="mailto:admin@opplexify.com">admin@opplexify.com</a>.</p>"""),
+        ),
+    },
+    {
+        "slug": "reader-guide", "heading": "Quran Reader Guide", "schemaType": "WebPage",
+        "title": "Quran Reader Guide: Pages, Fullscreen and Offline | Quran Reading",
+        "description": "Use Quran Reading's Surah and Juz navigation, choose a Mushaf edition, read fullscreen, prepare offline pages and understand the Hifz practice controls.",
+        "intro": "Practical steps for using the reader, without changing the original Quran pages.",
+        "sections": (
+            ("Choose your Mushaf edition", """<p>Open the reader's settings and choose an available edition. Keep that edition in mind when entering a printed page number: changing the line count or edition can change where a passage appears.</p><p>Some resources need an internet connection or a separate download. Choosing an edition does not by itself mean that every page and recording has been saved offline.</p>"""),
+            ("Find a Surah, Juz or page", """<p>Use the Surah or Juz controls to find your starting point. Inside the interactive reader, Surah navigation opens the requested location in the selected edition. Where a page-number control is available, enter the number for that edition.</p><p>The <a href="/surah/">Arabic Surah directory</a> is a separate text reference. Use its reader link to return to the scanned Mushaf experience. Page numbers from one printed edition should not be assumed to match every other edition.</p>"""),
+            ("Landscape and fullscreen reading", """<p>Turn your device to landscape for the wider page layout, then use the fullscreen control when you want more room. A browser may require a button press before entering fullscreen.</p><p>Use the exit control, or Esc on supported desktop browsers, to return. Available space also depends on the device orientation, browser and screen size.</p>"""),
+            ("Prepare pages for offline reading", """<p>The first visit and content that has not been saved need an internet connection. Allow the browser to finish saving pages and check the reader's offline status before relying on a saved page.</p><p>Do not assume that the entire Mushaf, every edition, audio or online assistance is offline because one page is available. Saved files belong to the browser profile where they were downloaded. Private browsing, clearing site data or browser storage management can remove them.</p><p>If a page is missing, reconnect and let the requested resource finish loading. Avoid clearing site data as a first troubleshooting step, because it can remove local reading progress and downloads.</p>"""),
+            ("Hifz and listening practice", """<p>Random Hifz practice provides starting-word prompts and a control for revealing the answer. It is a self-assessment tool, not a certification of recitation or Tajweed. Closing or resetting a test discards its session marks; the separate page-revision queue has its own controls.</p><p>Choose an available Surah and reciter in the audio controls. Streaming needs a connection unless the recording has been downloaded. A recording and a scanned edition are separate resources; do not assume that their page boundaries are identical.</p>"""),
+            ("Report a specific problem", """<p>Include the selected edition, page number, Surah or Ayah when known, and a clear description. Distinguish a missing image or incorrect page link from a concern about source text. Use the reader's page-report control or the <a href="/contact/">contact details</a>.</p>"""),
+        ),
+    },
+    {
+        "slug": "privacy-policy", "heading": "Website Privacy Policy", "schemaType": "WebPage",
+        "title": "Website Privacy, Browser Storage and Optional Services | Quran Reading",
+        "description": "How Quran Reading uses browser storage and technical requests, and what is sent when you choose AI assistance, page reports or prayer push reminders.",
+        "intro": "This policy describes the Quran Reading website and its optional online features.",
+        "sections": (
+            ("Website contact", """<p>Quran Reading is the web companion to the Android app published by Opplexify LLC. Privacy questions and requests can be sent to <a href="mailto:admin@opplexify.com">admin@opplexify.com</a>.</p>"""),
+            ("Information stored in your browser", """<p>The reader can store preferences, reading progress, saved places and downloaded Quran files in your browser. This supports returning to a saved place and reading previously saved pages offline.</p><p>Browser storage is associated with that browser profile. Clearing this website's site data can remove locally saved settings, progress and downloads. Browsers may also remove cached files as part of storage management.</p>"""),
+            ("Website and content requests", """<p>Opening the website or using an online feature sends requests to the hosting infrastructure and relevant content services. Technical request information can include an IP address, requested resource, time and browser information. Hosting and security logs may record this information; offline storage does not mean that an online visit produces no network records.</p><p>Available editions, assets and service settings may be requested from the reader backend. Online audio features can request reciter and recording metadata through Quran.com APIs. Streaming a recording also contacts the host delivering that audio file.</p>"""),
+            ("Optional AI assistance", """<p>If you choose AI assistance, the information you ask that feature to process may be sent to the reader backend and its configured AI service. This is an online feature, rather than a feature handled solely on your device. Avoid entering passwords, private contact details or other sensitive personal information into a prompt.</p><p>AI responses can contain errors and are separate from the source Quran text.</p>"""),
+            ("Optional prayer location and push reminders", """<p>A location-based prayer feature may request browser location permission when you choose to use it. You can refuse or revoke that permission.</p><p>If you enable server-delivered prayer notifications, the reader sends the reminder settings, including the configured location, together with app-generated device and instance identifiers, language and browser push-subscription details to the reminder service. These details are used to associate the subscription with the requested reminders.</p><p>You can turn reminders off through the reader's controls and manage notification permission in the browser. Revoking a browser permission does not necessarily erase information already sent to the reminder service.</p>"""),
+            ("Page reports and contact messages", """<p>A page-problem report can contain the selected edition, page number, problem category, your description and a randomly generated report identifier. Do not include unrelated personal information in a report.</p><p>If you email us, we receive the address and information included in your message and use them to handle your inquiry.</p>"""),
+            ("Advertising and analytics", """<p>AdSense advertising and analytics tags are not currently enabled on this website.</p><p>If Google ads are displayed here in the future, Google and its advertising partners may use cookies, including DoubleClick advertising cookies, and device identifiers to serve and measure ads. Personalized ads may take account of prior visits to this website or other websites.</p><p>You can review and manage advertising personalization through <a href="https://myadcenter.google.com/">Google My Ad Center</a> and learn more about <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from sites and apps that use its services</a>.</p><p>If advertising or analytics are introduced, this policy will be updated and the relevant choices and any required consent mechanism will be provided before those features are activated.</p>"""),
+            ("Your choices and server-side records", """<p>You can manage local storage and permissions through your browser settings. Browser-data removal does not itself remove server-side reports, contact messages or reminder records.</p><p>For questions or requests about server-side information, contact us with enough information to identify the relevant feature or record. Do not send passwords or access credentials.</p>"""),
+            ("Learning with a trusted adult", """<p>Children's letter practice is intended for use with a trusted adult. Children should not enter personal information into AI prompts, page reports or contact messages. An adult should manage any optional online feature or browser permission used for that practice.</p>"""),
+        ),
+    },
+    {
+        "slug": "terms-of-service", "heading": "Website Terms of Use", "schemaType": "WebPage",
+        "title": "Website Terms of Use and Content Rights | Quran Reading",
+        "description": "Read the terms for using Quran Reading's web reader, including source licenses, responsible use, local offline storage and the limits of study tools.",
+        "intro": "Terms for using the website's reader and supporting online features.",
+        "sections": (
+            ("Using the reader responsibly", """<p>Quran Reading provides tools for reading and studying available Quran resources. Use the service responsibly, in accordance with applicable law and each resource's license.</p><p>Do not interfere with the service, evade access controls or abuse its online features. Automated use must respect applicable access controls, rate limits and source licenses.</p>"""),
+            ("Source content and rights", """<p>Quran text, scans, translations, recordings, fonts and software can have different rights holders and terms. Availability through this reader does not provide blanket permission to copy, modify, redistribute or monetize every resource.</p><p>The original attribution and license notices remain applicable. Consult <a href="/content-sources/">Content sources</a> and the notices accompanying a resource before reusing it.</p>"""),
+            ("Reading and study tools", """<p>The reader is a technical aid. Page mappings, display features, reminders and AI explanations can contain errors or be affected by device and browser behavior. Hifz practice records self-assessment and does not certify recitation ability.</p><p>If a page or passage appears incorrect, compare it with the relevant original source and send a precise report through the reader or our <a href="/contact/">contact details</a>.</p>"""),
+            ("Availability and local data", """<p>Online resources require a working connection. Offline availability depends on what has been saved in the browser and on the browser retaining those files. Browser storage should not be treated as a guaranteed backup.</p><p>Nothing in these terms excludes rights or liabilities that cannot lawfully be excluded. Questions about these terms can be sent to <a href="mailto:admin@opplexify.com">admin@opplexify.com</a>.</p>"""),
+        ),
+    },
+    {
+        "slug": "contact", "heading": "Contact Quran Reading", "schemaType": "ContactPage",
+        "title": "Contact Quran Reading for Support and Corrections | Quran Reading",
+        "description": "Contact Quran Reading support at admin@opplexify.com for reader problems, page corrections, privacy questions and resource-specific rights inquiries.",
+        "intro": "Technical support, privacy questions, page corrections and rights inquiries.",
+        "sections": (
+            ("Email support", """<p>Quran Reading is the web companion to the Android app published by Opplexify LLC. Email <a href="mailto:admin@opplexify.com">admin@opplexify.com</a> for support or questions about this website.</p>"""),
+            ("Report a reader problem", """<p>Include the page URL, whether you are using the website or Android app, the selected Mushaf edition and page number, and a short description of what happened. Add your browser and device details when they help explain a display or loading problem.</p><p>For a passage-specific problem, include the Surah and Ayah reference if known. If you send an image, remove unrelated private information first. The reader's page-report control is another way to identify a specific page problem.</p>"""),
+            ("Content and rights inquiries", """<p>Identify the resource or page concerned, the relevant source or rights holder, and the information needed to understand your request. Please do not send account passwords or unrelated identity documents.</p><p>For information about browser storage, optional features and submitted reports, read the <a href="/privacy-policy/">website privacy policy</a>.</p>"""),
+        ),
+    },
+    {
+        "slug": "content-sources", "heading": "Content Sources and Corrections", "schemaType": "WebPage",
+        "title": "Quran Text Sources, Licenses and Corrections | Quran Reading",
+        "description": "Source and license information for Quran Reading's Arabic text, with separate guidance for scans, translations, recordings and reporting page corrections.",
+        "intro": "Keep each resource connected to its original source and terms.",
+        "sections": (
+            ("Arabic reference text and metadata", """<p>The website's Arabic Surah reference pages use Tanzil Quran Text, Uthmani version 1.0.2, as distributed with Quranic Arabic Corpus morphology version 0.4. Their original source notices are reproduced below.</p><p>Surah names, Ayah counts, revelation classification and Juz, Hizb, Manzil, Ruku and page positions come from the Quran.com API v4 data bundled with the reader. These reference fields describe that bundled dataset.</p>"""),
+            ("English and Urdu verse translations", """<p>The reader's bundled page-insight dataset contains translations for all 6,236 Ayahs: English by <strong>Mufti Taqi Usmani</strong> (Quran.com name <em>T. Usmani</em>, resource 84), and Urdu <strong>Tafheem e Qur'an</strong> (Quran.com author credit <em>Syed Abu Ali Maududi</em>, resource 97). Provider: <a href="https://quran.com/">Quran.com / Quran Foundation</a>; see its <a href="https://api.quran.com/api/v4/resources/translations?language=en">translation resource catalogue</a>.</p><p>The dataset is a prepared text copy for reading helpers, not a facsimile of either printed edition. Quran Foundation access does not grant a blanket license to sell or redistribute these translations as data. Their current storage and reuse status is explained below.</p>"""),
+            ("Word meanings and transliteration", """<p>The local Al-Fatihah study sample contains 29 English word-gloss and pronunciation-transliteration entries for Ayahs 1:1-1:7, transcribed from the <a href="https://corpus.quran.com/wordbyword.jsp?chapter=1&amp;verse=1">Quranic Arabic Corpus word-by-word pages</a>, Copyright (C) Kais Dukes, 2009-2017. The source's <a href="https://corpus.quran.com/faq.jsp">FAQ</a> describes research and non-commercial use; commercial clearance for this web-transcribed excerpt has not been confirmed. The morphology notices reproduced below do not establish separate permission for every translation or gloss.</p><p>Optional online word meanings and English transliteration are requested from Quran.com for a selected Ayah. The checked response identifies the language but not the individual translator; no additional author or resource ID is asserted here.</p>"""),
+            ("Quran recitation credits", """<p>Quran data provided by <a href="https://quran.foundation/">Quran Foundation</a>. Chapter-recitation metadata is requested from its <a href="https://api.quran.com/api/v4/resources/chapter_reciters">Quran.com API catalogue</a>; the checked recordings are delivered by <a href="https://quranicaudio.com/">QuranicAudio</a>. The catalogue can change; the following 14 variants were checked on 22 November 2026.</p><details><summary>Reciter and style credits</summary><ul><li>Yasser ad-Dussary - Murattal (97).</li><li>Abdul Basit Abdul Samad - Murattal (2) and Mujawwad (1).</li><li>Abdur-Rahman as-Sudais - Murattal (3).</li><li>Abu Bakr al-Shatri - Murattal (4).</li><li>Hani ar-Rifai - Murattal (5).</li><li>Mahmoud Khaleel Al-Husary - Murattal (6); Mahmoud Khalil Al-Husary - Muallim (12).</li><li>Sa`ud ash-Shuraym - Murattal (10).</li><li>Khalifah Al Tunaiji - Murattal (161).</li><li>Mishari Rashid al-`Afasy - Murattal (7) and Streaming / Murattal (173).</li><li>Muhammad Siddiq al-Minshawi - Murattal (9) and with kids / Kids repeat (168).</li></ul></details><p>These credits identify the provider and recordings; they do not grant permission to rehost recording files. Provider storage and offline-download conditions remain applicable.</p>"""),
+            ("Adhan recording credits", """<p>The general and Fajr Adhan recordings are by <strong>Ahmed Khalaf</strong>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0 International (CC BY 4.0)</a>. The publisher's <a href="https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/LICENSE">recording-specific license notice</a> identifies these original recordings separately from other audio in that repository.</p><ul><li><a href="https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/developer/Developer_Athan-1.mp3">Developer Athan 1</a> - general Adhan; the complete original MP3 is unchanged.</li><li><a href="https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/fajr/Developer_Athan-3_Fajr.mp3">Developer Athan 3 Fajr</a> - the complete recording is retained, with constant +12 dB gain and MP3 re-encoding at 44.1 kHz, mono, 96 kbps. No trimming, denoising, speech synthesis, pitch or timing changes.</li></ul><p>CC BY 4.0 permits commercial sharing and adaptation subject to its conditions, including credit, a license link and a notice of changes. See the <a href="/assets/assets/prayer_audio/ATTRIBUTION.json">bundled recording attribution record</a> for file and source details. This license is not asserted for other recordings.</p>"""),
+            ("Scanned editions and separate rights", """<p>Project source records identify Pak Company for the 10- and 14-line editions, Qudrat Ullah Company for the 13- and 15-line editions, and Taj Company for the 16- and 17-line editions. The Kanzul Iman edition identifies Ahmad Raza Khan's translation and Naeem-ud-Din Muradabadi's Tafsir; its scan publisher has not been identified. These provenance leads do not constitute commercial reuse permission, which has not been verified for these scan files.</p><p>Arabic text, morphology, scans, translations and recordings have separate terms. This source list records provenance and unresolved questions; it is not a statement that all resources are cleared for monetization. Rights inquiries can be sent to <a href="mailto:admin@opplexify.com">admin@opplexify.com</a>.</p>"""),
+            ("Provider terms and current storage status", """<p>Quran Foundation's <a href="https://api-docs.quran.foundation/legal/developer-terms/">Developer Terms</a> allow advertising in end-user applications under full compliance. They restrict raw-content redistribution and require website content to be obtained and refreshed through Content Sync at least every seven days when connectivity permits. Ordinary API downloads are not a grant to distribute permanent translation bundles.</p><p>This website currently serves a bundled translation dataset; this page does not claim an active Content Sync arrangement or independent permission for that bundle. Rights and storage compliance remain unresolved. Provider-hosted recitation also has separate cache and offline-download conditions. Read the <a href="https://api-docs.quran.foundation/docs/tutorials/faq/">current provider FAQ</a> before reuse.</p>"""),
+            ("Send a useful correction report", """<p>For a display or page-link problem, identify the edition, page number and affected link. For a concern about text, include the Surah, Ayah and original source reference when possible.</p><p>Use the reader's page-report control or <a href="/contact/">contact support</a>. Precise references identify the source file or mapping concerned. The original source notices and terms remain applicable when investigating or correcting a problem.</p>"""),
+        ),
+    },
+)
+INFO_SLUGS = tuple(page["slug"] for page in INFO_PAGES)
+
+
+
+def render_information_head(title: str, description: str, canonical: str, schema: dict) -> str:
+    styles = """<style>
+    body.seo-info-page, body.seo-hub-page { --line:#dce2d6; --muted:#52675a; --emerald:#164b3d; --text:#243c32; --panel:#fffdf7; --background:#f5f3ea; margin:0; min-height:100vh; color:var(--text); background:var(--background); font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif; }
+    .seo-info-page *, .seo-hub-page * { box-sizing:border-box; }
+    .seo-info-page a, .seo-hub-page a { color:var(--emerald); text-underline-offset:3px; }
+    .seo-info-page a:focus-visible, .seo-hub-page a:focus-visible { outline:3px solid #a5864d; outline-offset:3px; }
+    .seo-site-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 16px; min-height:44px; padding:6px 20px; background:#133c30; color:#f8f4e9; font-size:13px; }
+    .seo-site-header a { display:inline-flex; align-items:center; min-height:32px; color:inherit; }
+    .seo-site-brand { font-weight:650; letter-spacing:.02em; text-decoration:none; }
+    .seo-site-header nav, .seo-info-nav { display:flex; flex-wrap:wrap; gap:8px 16px; }
+    .seo-info-page .seo-page, .seo-hub-page .seo-page { width:calc(100% - 24px); max-width:980px; margin:20px auto; padding:clamp(20px,4vw,42px); border:1px solid var(--line); border-radius:22px; background:var(--panel); line-height:1.7; }
+    .seo-info-page .seo-page { max-width:860px; }
+    .seo-intro { max-width:none; }
+    .seo-info-page .seo-intro { padding-bottom:22px; border-bottom:1px solid var(--line); }
+    .seo-title { margin:0 0 12px; font-size:clamp(24px,3vw,32px); line-height:1.3; letter-spacing:-.5px; }
+    .seo-intro p { margin:12px 0; color:var(--muted); }
+    .seo-breadcrumbs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 18px; font-size:13px; color:var(--muted); }
+    .seo-info-nav { margin:20px 0; font-size:13px; }
+    .seo-info-page section { scroll-margin-top:18px; }
+    .seo-page h2 { margin:30px 0 12px; font-size:20px; line-height:1.35; }
+    .seo-info-page section p { margin:12px 0; }
+    .seo-actions { display:flex; flex-wrap:wrap; gap:12px; }
+    .seo-actions .seo-primary-action { display:inline-flex; align-items:center; padding:10px 16px; border-radius:10px; background:var(--emerald); color:#fffdf7; text-decoration:none; }
+    .seo-table-scroll { overflow:auto; margin-top:24px; }
+    .seo-surah-table { width:100%; min-width:700px; border-collapse:collapse; font-size:14px; text-align:start; }
+    .seo-surah-table th, .seo-surah-table td { padding:11px 10px; border-bottom:1px solid var(--line); vertical-align:top; text-align:start; }
+    .seo-surah-table thead { background:#e9eee3; }
+    .seo-surah-arabic { font-family:"Traditional Arabic","Noto Naskh Arabic",Tahoma,serif; font-size:22px; }
+    .seo-attribution { margin-top:24px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+    .seo-attribution pre { white-space:pre-wrap; font:inherit; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    @media(max-width:599px) { .seo-site-header { padding:6px 12px; } .seo-info-page .seo-page, .seo-hub-page .seo-page { width:calc(100% - 16px); margin:12px auto; padding:20px 16px; border-radius:18px; } }
+  </style>
+"""
+    return render_head(title, description, canonical, schema).replace("</head>", styles + "</head>")
+
+
+def render_info_page(page: dict, copyright_block: str) -> str:
+    canonical = f"{SITE}/{page['slug']}/"
+    schema = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {"@type": page["schemaType"], "@id": canonical + "#webpage", "url": canonical,
+             "name": page["title"], "description": page["description"], "inLanguage": "en",
+             "isPartOf": WEBSITE_REF, "breadcrumb": {"@id": canonical + "#breadcrumb"}},
+            {"@type": "BreadcrumbList", "@id": canonical + "#breadcrumb", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE + "/"},
+                {"@type": "ListItem", "position": 2, "name": page["heading"], "item": canonical},
+            ]},
+        ],
+    }
+    head = render_information_head(page["title"], page["description"], canonical, schema)
+    contents = " ".join(f'<a href="#section-{index}">{escaped(heading)}</a>'
+                        for index, (heading, _) in enumerate(page["sections"], start=1))
+    sections = "\n".join(f'    <section aria-labelledby="section-{index}"><h2 id="section-{index}">{escaped(heading)}</h2>{body}</section>'
+                         for index, (heading, body) in enumerate(page["sections"], start=1))
+    notices = ""
+    if page["slug"] == "content-sources":
+        notices = f"""    <section class="seo-attribution" aria-labelledby="source-notices"><h2 id="source-notices">Original source notices</h2>
+{ATTRIBUTION}
+      <p><a href="/assets/assets/quran_pages/quranic-corpus-morphology-0.4.txt">Original unchanged Corpus data and notices</a> · <a href="/assets/assets/quran_pages/quran-study-gpl-3.0.txt">Bundled GNU GPL license</a> · <a href="https://corpus.quran.com/download/">Corpus updates</a> · <a href="https://tanzil.info/updates/">Tanzil updates</a></p>
+      <details><summary>Original source copyright notices and terms of use</summary><pre>{escaped(copyright_block)}</pre></details>
+    </section>
+"""
+    return f"""<!doctype html>
+<!-- {MARKER}. Website information; original Quran source text is unchanged. -->
+<html lang="en">
+{head}
+<body class="seo-surah-page seo-info-page">
+{SITE_HEADER}
+  <main class="reader-shell seo-page">
+    <header class="seo-intro">
+      <nav class="seo-breadcrumbs" aria-label="Breadcrumb"><a href="/">Quran Reading</a> <span aria-hidden="true">/</span> <span aria-current="page">{escaped(page['heading'])}</span></nav>
+      <h1 class="seo-title">{escaped(page['heading'])}</h1>
+      <p>{escaped(page['intro'])}</p>
+    </header>
+    <nav class="seo-info-nav" aria-label="On this page">{contents}</nav>
+{sections}
+{notices}  </main>
+{SITE_FOOTER}
+</body>
+</html>
+"""
+
+
+
 def render_surah(chapter: dict, chapters: list[dict], verses: dict, copyright_block: str) -> str:
     chapter_id = chapter["id"]
     name = chapter["nameSimple"]
+    arabic = chapter["nameArabic"]
     count = chapter["versesCount"]
-    title = f"Surah {name} in Arabic | Quran Reading"
-    description = (f"Read all {count} Ayahs of Surah {name} ({chapter['nameArabic']}) in Arabic. "
-                   f"Chapter {chapter_id} of the Quran, with a link to the original 16-line Mushaf reader.")
+    meaning = meaning_of(chapter)
+    place, place_adjective = REVELATION[chapter["revelationPlace"]]
+    juz = span(chapter["juz"])
+    first_page, last_page = chapter["pages"]
+    standard_pages = f"page {first_page}" if first_page == last_page else f"pages {first_page}–{last_page}"
+    title = f"Surah {name} ({arabic}) Arabic Text, {counted(count, 'Ayah')} | {SITE_NAME}"
+    quoted_meaning = f", “{meaning}”" if meaning else ""
+    description = (f"Read Surah {name} ({arabic}{quoted_meaning}) in Arabic: chapter {chapter_id} of the Quran, "
+                   f"{counted(count, 'ayah')}, revealed in {place}, Juz {juz}. Open it in the 16-line Mushaf reader.")
     canonical = surah_url(chapter)
+    previous = chapters[chapter_id - 2] if chapter_id > 1 else None
+    following = chapters[chapter_id] if chapter_id < 114 else None
     schema = {
         "@context": "https://schema.org",
         "@graph": [
             {
                 "@type": "WebPage", "@id": canonical + "#webpage", "url": canonical,
                 "name": title, "description": description, "inLanguage": ["en", "ar"],
-                "isPartOf": {"@type": "WebSite", "@id": SITE + "/#website", "url": SITE + "/", "name": "Quran Reading"},
+                "isPartOf": WEBSITE_REF,
                 "breadcrumb": {"@id": canonical + "#breadcrumb"},
+                "mainEntity": {"@id": canonical + "#surah"},
+                "primaryImageOfPage": {"@type": "ImageObject", "url": OG_IMAGE, "width": 512, "height": 512},
+                "potentialAction": {"@type": "ReadAction", "target": SITE + reader_link(chapter)},
+            },
+            {
+                "@type": "Chapter", "@id": canonical + "#surah", "url": canonical,
+                "name": "Surah " + name,
+                "alternateName": [arabic] + ([meaning] if meaning else []),
+                "position": chapter_id, "inLanguage": "ar",
+                "isPartOf": {"@type": "Book", "@id": SITE + "/#quran", "name": "The Quran",
+                             "alternateName": "القرآن الكريم", "inLanguage": "ar"},
             },
             {
                 "@type": "BreadcrumbList", "@id": canonical + "#breadcrumb",
                 "itemListElement": [
-                    {"@type": "ListItem", "position": 1, "name": "Quran Reading", "item": SITE + "/"},
-                    {"@type": "ListItem", "position": 2, "name": "Surah " + name, "item": canonical},
+                    {"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE + "/"},
+                    {"@type": "ListItem", "position": 2, "name": "Surahs", "item": SITE + "/surah/"},
+                    {"@type": "ListItem", "position": 3, "name": "Surah " + name, "item": canonical},
                 ],
             },
         ],
     }
+    links = ""
+    if previous:
+        links += f'  <link rel="prev" href="{surah_url(previous)}">\n'
+    if following:
+        links += f'  <link rel="next" href="{surah_url(following)}">\n'
     ayahs = "\n".join(
         f'      <p class="seo-ayah" id="ayah-{number}"><span class="seo-ayah-text">'
         f'{escaped(verses[(chapter_id, number)])}</span> '
         f'<a class="seo-ayah-number" href="#ayah-{number}" aria-label="Ayah {number}" dir="ltr">{number}</a></p>'
         for number in range(1, count + 1)
     )
+    facts = [
+        ("Surah number", f"{chapter_id} of 114"),
+        ("Arabic name", arabic_span(arabic)),
+    ]
+    if meaning:
+        facts.append(("Name in English", escaped(meaning)))
+    facts += [
+        ("Revelation", f"{place} ({place_adjective})"),
+        ("Ayahs", str(count)),
+        ("Arabic words", f"{chapter['wordCount']:,}"),
+        ("Rukus", str(chapter["rukuCount"])),
+        ("Juz (Para)", f"{juz} of 30"),
+        ("Hizb", f"{span(chapter['hizb'])} of 60"),
+        ("Manzil", f"{span(chapter['manzil'])} of 7"),
+        ("604-page Madani Mushaf", standard_pages.capitalize()),
+        ("16-line Mushaf in this reader", f"Begins on page {chapter['readerPage']} of 548"),
+    ]
+    fact_rows = "\n".join(f"        <div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts)
+    related = [other for other in chapters
+               if other is not chapter and set(other["juz"]) & set(chapter["juz"])]
+    related_block = ""
+    if related:
+        items = "\n".join(
+            f'          <li><a href="/surah/{other["slug"]}/">Surah {escaped(other["nameSimple"])} '
+            f'{arabic_span(other["nameArabic"])}</a></li>'
+            for other in related
+        )
+        related_block = f'''
+      <section class="seo-related" aria-labelledby="related-title">
+        <h2 id="related-title">Other Surahs in Juz {juz}</h2>
+        <ul>
+{items}
+        </ul>
+      </section>'''
     adjacent = []
-    if chapter_id > 1:
-        previous = chapters[chapter_id - 2]
-        adjacent.append(f'<a rel="prev" href="/surah/{previous["slug"]}/">Previous: {escaped(previous["nameSimple"])}</a>')
-    adjacent.append('<a href="/">Quran reader</a>')
-    if chapter_id < 114:
-        following = chapters[chapter_id]
-        adjacent.append(f'<a rel="next" href="/surah/{following["slug"]}/">Next: {escaped(following["nameSimple"])}</a>')
+    if previous:
+        adjacent.append(f'<a rel="prev" href="/surah/{previous["slug"]}/">Previous: Surah {escaped(previous["nameSimple"])}</a>')
+    adjacent.append('<a href="/surah/">All 114 Surahs</a>')
+    if following:
+        adjacent.append(f'<a rel="next" href="/surah/{following["slug"]}/">Next: Surah {escaped(following["nameSimple"])}</a>')
+    intro_meaning = f", “{escaped(meaning)}”" if meaning else ""
     return f'''<!doctype html>
 <!-- {MARKER}. Arabic text is decoded without normalization or editorial changes. -->
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{escaped(title)}</title>
-  <meta name="description" content="{escaped(description)}">
-  <meta name="robots" content="index,follow">
-  <link rel="canonical" href="{canonical}">
-  <link rel="icon" type="image/png" href="/icons/Icon-192.png">
-  <link rel="stylesheet" href="/quick_reader.css">
-  <meta name="theme-color" content="#163d35">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Quran Reading">
-  <meta property="og:title" content="{escaped(title)}">
-  <meta property="og:description" content="{escaped(description)}">
-  <meta property="og:url" content="{canonical}">
-  <meta property="og:image" content="{SITE}/icons/Icon-512.png">
-  <meta property="og:image:alt" content="Quran Reading app icon">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="{escaped(title)}">
-  <meta name="twitter:description" content="{escaped(description)}">
-  <meta name="twitter:image" content="{SITE}/icons/Icon-512.png">
-  <script type="application/ld+json">{json_script(schema)}</script>
-</head>
+{render_head(title, description, canonical, schema, links)}
 <body class="seo-surah-page">
+{SITE_HEADER}
   <main class="reader-shell seo-page">
     <header class="seo-intro">
-      <nav class="seo-breadcrumbs" aria-label="Breadcrumb"><a href="/">Quran Reading</a> <span aria-hidden="true">/</span> <span aria-current="page">Surah {escaped(name)}</span></nav>
-      <h1 class="seo-title">Surah {escaped(name)} in Arabic</h1>
-      <p class="seo-arabic-name" lang="ar" dir="rtl">{escaped(chapter['nameArabic'])}</p>
-      <p class="seo-meta">Chapter {chapter_id} of 114 · {count} Ayahs</p>
-      <p>Read the complete Arabic text below, or open the original scanned Mushaf reader.</p>
-      <p class="seo-actions"><a href="/">Read original 16-line Mushaf</a> <a href="/app">Open full Quran app</a></p>
+      <nav class="seo-breadcrumbs" aria-label="Breadcrumb"><a href="/">Quran Reading</a> <span aria-hidden="true">/</span> <a href="/surah/">Surahs</a> <span aria-hidden="true">/</span> <span aria-current="page">Surah {escaped(name)}</span></nav>
+      <h1 class="seo-title">Surah {escaped(name)} <span class="seo-arabic-name" lang="ar" dir="rtl">{escaped(arabic)}</span></h1>
+      <p>Surah {escaped(name)} ({arabic_span(arabic)}{intro_meaning}) is chapter {chapter_id} of the 114 Surahs of the Quran. It has {counted(count, 'Ayah')} in {counted(chapter['rukuCount'], 'Ruku')} and is classified as a {place_adjective} Surah. It is in Juz {juz} and on {standard_pages} of the standard 604-page Madani Mushaf.</p>
+      <p class="seo-actions"><a class="seo-primary-action" href="{reader_link(chapter)}">Read Surah {escaped(name)} in the 16-line Mushaf reader</a> <a href="#arabic-text">Arabic text of Surah {escaped(name)}</a></p>
     </header>
-    <section class="seo-verses" lang="ar" dir="rtl" aria-label="Arabic Ayahs of Surah {escaped(name)}">
-{ayahs}
+    <section class="seo-facts" aria-labelledby="facts-title">
+      <h2 id="facts-title">Surah {escaped(name)} at a glance</h2>
+      <dl>
+{fact_rows}
+      </dl>
     </section>
-    <nav class="seo-prev-next" aria-label="Surah navigation">{' '.join(adjacent)}</nav>
+    <section aria-labelledby="arabic-text">
+      <h2 id="arabic-text" tabindex="-1">Surah {escaped(name)} in Arabic</h2>
+      <div class="seo-verses" lang="ar" dir="rtl">
+{ayahs}
+      </div>
+    </section>
+    <nav class="seo-more" aria-label="More Surahs">
+      <p class="seo-prev-next">{' '.join(adjacent)}</p>{related_block}
+    </nav>
     <footer class="seo-attribution">
-      <p>Arabic text: <a href="https://tanzil.info">Tanzil.info</a> (Uthmani v1.0.2), Copyright (C) 2008-2009, <a href="https://creativecommons.org/licenses/by-nd/3.0/">CC BY-ND 3.0</a>. Bundled source: <a href="https://corpus.quran.com">Quranic Arabic Corpus</a> (morphology v0.4), Copyright (C) 2011 Kais Dukes, GNU General Public License with the source terms of use.</p>
+{ATTRIBUTION}
       <p><a href="/assets/assets/quran_pages/quranic-corpus-morphology-0.4.txt">Original unchanged Corpus data and notices</a> · <a href="/assets/assets/quran_pages/quran-study-gpl-3.0.txt">Bundled GNU GPL license</a> · <a href="https://corpus.quran.com/download/">Corpus updates</a> · <a href="https://tanzil.info/updates/">Tanzil updates</a></p>
       <details><summary>Original source copyright notices and terms of use</summary><pre>{escaped(copyright_block)}</pre></details>
     </footer>
   </main>
+{SITE_FOOTER}
 </body>
 </html>
 '''
 
 
-def render_sitemap(chapters: list[dict]) -> str:
-    urls = [SITE + "/"] + [surah_url(chapter) for chapter in chapters]
-    require(len(urls) == 115 and len(set(urls)) == 115, "Expected 115 unique canonical sitemap URLs")
-    body = "\n".join(f"  <url><loc>{escaped(url)}</loc></url>" for url in urls)
+def render_hub(chapters: list[dict]) -> str:
+    canonical = SITE + "/surah/"
+    title = f"All 114 Surahs of the Quran: Names, Ayahs and Juz | {SITE_NAME}"
+    description = ("List of all 114 Surahs of the Quran with Arabic and English names, Ayah counts, "
+                   "Makkan or Madinan revelation and Juz. Open any Surah in Arabic or in the 16-line Mushaf reader.")
+    schema = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "CollectionPage", "@id": canonical + "#webpage", "url": canonical,
+                "name": title, "description": description, "inLanguage": ["en", "ar"],
+                "isPartOf": WEBSITE_REF,
+                "breadcrumb": {"@id": canonical + "#breadcrumb"},
+                "mainEntity": {"@id": canonical + "#surahs"},
+            },
+            {
+                "@type": "ItemList", "@id": canonical + "#surahs", "name": "Surahs of the Quran",
+                "numberOfItems": len(chapters), "itemListOrder": "https://schema.org/ItemListOrderAscending",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": chapter["id"], "name": "Surah " + chapter["nameSimple"],
+                     "url": surah_url(chapter)}
+                    for chapter in chapters
+                ],
+            },
+            {
+                "@type": "BreadcrumbList", "@id": canonical + "#breadcrumb",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE + "/"},
+                    {"@type": "ListItem", "position": 2, "name": "Surahs", "item": canonical},
+                ],
+            },
+        ],
+    }
+    rows = "\n".join(
+        f'          <tr><td>{chapter["id"]}</td>'
+        f'<th scope="row"><a href="/surah/{chapter["slug"]}/">Surah {escaped(chapter["nameSimple"])}</a></th>'
+        f'<td class="seo-surah-arabic" lang="ar" dir="rtl">{escaped(chapter["nameArabic"])}</td>'
+        f'<td>{escaped(meaning_of(chapter) or "")}</td>'
+        f'<td>{chapter["versesCount"]}</td>'
+        f'<td>{REVELATION[chapter["revelationPlace"]][1]}</td>'
+        f'<td>{span(chapter["juz"])}</td></tr>'
+        for chapter in chapters
+    )
+    makkan = sum(chapter["revelationPlace"] == "makkah" for chapter in chapters)
+    ayah_total = sum(chapter["versesCount"] for chapter in chapters)
+    return f'''<!doctype html>
+<!-- {MARKER} -->
+<html lang="en">
+{render_information_head(title, description, canonical, schema)}
+<body class="seo-surah-page seo-hub-page">
+{SITE_HEADER}
+  <main class="reader-shell seo-page">
+    <header class="seo-intro">
+      <nav class="seo-breadcrumbs" aria-label="Breadcrumb"><a href="/">Quran Reading</a> <span aria-hidden="true">/</span> <span aria-current="page">Surahs</span></nav>
+      <h1 class="seo-title">All 114 Surahs of the Quran</h1>
+      <p>The Quran has {len(chapters)} Surahs and {ayah_total:,} Ayahs in 30 Juz. In the bundled data {makkan} Surahs are classified as Makkan and {len(chapters) - makkan} as Madinan. Choose a Surah to read its Arabic text, or open the reader to continue in the original 16-line Mushaf.</p>
+      <p class="seo-actions"><a class="seo-primary-action" href="/">Open the 16-line Mushaf reader</a></p>
+    </header>
+    <div class="seo-table-scroll" role="region" aria-label="List of Surahs" tabindex="0">
+      <table class="seo-surah-table">
+        <caption class="sr-only">The 114 Surahs of the Quran in Mushaf order</caption>
+        <thead>
+          <tr><th scope="col">No.</th><th scope="col">Surah</th><th scope="col">Arabic</th><th scope="col">Name in English</th><th scope="col">Ayahs</th><th scope="col">Revelation</th><th scope="col">Juz</th></tr>
+        </thead>
+        <tbody>
+{rows}
+        </tbody>
+      </table>
+    </div>
+    <footer class="seo-attribution">
+      <p>Surah names, Ayah counts, revelation classification and Juz positions come from the Quran.com API v4 data bundled with the app.</p>
+    </footer>
+  </main>
+{SITE_FOOTER}
+</body>
+</html>
+'''
+
+
+def render_sitemap(chapters: list[dict], lastmod: dict[str, str]) -> str:
+    entries = [(SITE + "/", HOME_PATH), (SITE + "/surah/", HUB_PATH)] + [
+        (surah_url(chapter), f"web/surah/{chapter['slug']}/index.html") for chapter in chapters
+    ] + [(f"{SITE}/{slug}/", f"web/{slug}/index.html") for slug in INFO_SLUGS]
+    urls = [url for url, _ in entries]
+    require(len(urls) == 122 and len(set(urls)) == 122, "Expected 122 unique canonical sitemap URLs")
+    for _, relative in entries:
+        require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", lastmod[relative]) is not None, f"Invalid lastmod: {relative}")
+    body = "\n".join(
+        f"  <url><loc>{escaped(url)}</loc><lastmod>{lastmod[relative]}</lastmod></url>" for url, relative in entries
+    )
     content = f'''<?xml version="1.0" encoding="UTF-8"?>
 <!-- {MARKER} -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {body}
 </urlset>
 '''
-    require(len(ET.fromstring(content)) == 115, "Invalid sitemap output")
+    require(len(ET.fromstring(content)) == 122, "Invalid sitemap output")
     return content
+
+
+def check_home(root: Path, chapters: list[dict]) -> bytes:
+    """The app shell is maintained by hand; make sure its Surah directory still matches the generated pages."""
+    data = (root / HOME_PATH).read_bytes().replace(b"\r\n", b"\n")
+    home = data.decode("utf-8")
+    hrefs = re.findall(r'<a href="(/surah/[a-z0-9-]+/)"', home)
+    require(hrefs == [f"/surah/{chapter['slug']}/" for chapter in chapters],
+            "web/index.html Surah directory does not match the generated Surah pages")
+    require(f'<link rel="canonical" href="{SITE}/">' in home, "web/index.html canonical URL is missing")
+    return data
 
 
 def safe_output(root: Path, relative: str) -> Path:
@@ -286,10 +710,22 @@ def safe_output(root: Path, relative: str) -> Path:
     return target
 
 
+def build_date(value: str | None) -> str:
+    if value is None and os.environ.get("SOURCE_DATE_EPOCH"):
+        epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+        value = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).date().isoformat()
+    if value is None:
+        value = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    require(datetime.date.fromisoformat(value).isoformat() == value, "Use --lastmod-date YYYY-MM-DD")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--check", action="store_true", help="Validate inputs and compare existing generated outputs without writing")
+    parser.add_argument("--lastmod-date", help="Date (YYYY-MM-DD) recorded for pages whose content changed in this build; "
+                        "defaults to SOURCE_DATE_EPOCH or today (UTC)")
     args = parser.parse_args()
     root = args.project_root.resolve()
     chapters, verses, copyright_block, summary = load_content(root)
@@ -297,10 +733,31 @@ def main() -> int:
         f"web/surah/{chapter['slug']}/index.html": render_surah(chapter, chapters, verses, copyright_block).encode("utf-8")
         for chapter in chapters
     }
+    outputs[HUB_PATH] = render_hub(chapters).encode("utf-8")
+    outputs.update({f"web/{page['slug']}/index.html": render_info_page(page, copyright_block).encode("utf-8")
+                    for page in INFO_PAGES})
+    page_hashes = {relative: hashlib.sha256(data).hexdigest() for relative, data in outputs.items()}
+    page_hashes[HOME_PATH] = hashlib.sha256(check_home(root, chapters)).hexdigest()
+
+    lastmod_file = root / LASTMOD_PATH
+    require(lastmod_file.parent == root / "tool" and not lastmod_file.is_symlink(), "Unexpected lastmod record path")
+    recorded = json.loads(lastmod_file.read_text(encoding="utf-8")) if lastmod_file.exists() else {}
+    stale = sorted(relative for relative, digest in page_hashes.items()
+                   if recorded.get(relative, {}).get("sha256") != digest)
+    if stale and not args.check:
+        today = build_date(args.lastmod_date)
+        for relative in stale:
+            recorded[relative] = {"lastmod": today, "sha256": page_hashes[relative]}
+    recorded = {relative: recorded[relative] for relative in sorted(page_hashes) if relative in recorded}
+    if args.check:
+        require(not stale, "Sitemap lastmod record is outdated (run tool/build_quran_seo.py): " + ", ".join(stale))
+    lastmod = {relative: entry["lastmod"] for relative, entry in recorded.items()}
+
     outputs["web/robots.txt"] = f"# {MARKER}\nUser-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n".encode("utf-8")
-    outputs["web/sitemap.xml"] = render_sitemap(chapters).encode("utf-8")
+    outputs["web/sitemap.xml"] = render_sitemap(chapters, lastmod).encode("utf-8")
     targets = {relative: safe_output(root, relative) for relative in outputs}
-    differences = [relative for relative, data in outputs.items() if not targets[relative].exists() or targets[relative].read_bytes() != data]
+    differences = [relative for relative, data in outputs.items()
+                   if not targets[relative].exists() or targets[relative].read_bytes().replace(b"\r\n", b"\n") != data]
     if args.check:
         require(not differences, "Generated outputs are missing or outdated: " + ", ".join(differences))
     else:
@@ -308,9 +765,12 @@ def main() -> int:
             target = targets[relative]
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(outputs[relative])
+        if stale:
+            lastmod_file.write_bytes((json.dumps(recorded, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     summary.update({
         "mode": "check" if args.check else "build", "outputFiles": len(outputs),
-        "changedFiles": 0 if args.check else len(differences), "sitemapUrls": len(chapters) + 1,
+        "changedFiles": 0 if args.check else len(differences), "sitemapUrls": len(chapters) + 2 + len(INFO_PAGES),
+        "lastmodUpdated": 0 if args.check else len(stale),
         "outputBytes": sum(map(len, outputs.values())),
         "outputSha256": hashlib.sha256(b"".join(
             relative.encode("utf-8") + b"\0" + outputs[relative] for relative in sorted(outputs)

@@ -50,6 +50,7 @@ class ReaderAudioPractice extends ChangeNotifier {
   Duration _gap = Duration.zero;
   String? _selectedSource;
   DateTime? _sleepUntil;
+  bool _stopAtEnd = false;
   String? _error;
 
   bool get active => _active;
@@ -60,6 +61,22 @@ class ReaderAudioPractice extends ChangeNotifier {
   Duration get start => _start;
   Duration get end => _end;
   DateTime? get sleepUntil => _sleepUntil;
+  bool get stopAtEnd => _stopAtEnd;
+
+  Future<void> setStopAtEnd(bool enabled) async {
+    if (_disposed) return;
+    _stopAtEnd = enabled;
+    await cancel();
+    if (!_disposed) _publish();
+  }
+
+  Future<void> chapterCompleted() async {
+    if (_disposed || !_stopAtEnd) return;
+    _stopAtEnd = false;
+    await _pause();
+    await cancel();
+    _publish();
+  }
   String? get errorMessage => _error;
 
   bool _current(int generation) =>
@@ -150,7 +167,7 @@ class ReaderAudioPractice extends ChangeNotifier {
       if (_completed >= _repetitions) {
         _active = false;
         _busy = false;
-        await _loop(_repeatChapter());
+        await _loop(_repeatChapter() && !_stopAtEnd);
         if (_current(generation)) _publish();
         return;
       }
@@ -174,7 +191,7 @@ class ReaderAudioPractice extends ChangeNotifier {
     _waiting = false;
     _gapTimer?.cancel();
     _error = 'A–B practice stopped. Try loading the recitation again.';
-    unawaited(_loop(_repeatChapter()).catchError((_) {}));
+    unawaited(_loop(_repeatChapter() && !_stopAtEnd).catchError((_) {}));
     _publish();
   }
 
@@ -187,7 +204,7 @@ class ReaderAudioPractice extends ChangeNotifier {
     await _step;
     _busy = false;
     if (!_disposed && generation == _generation) {
-      await _loop(_repeatChapter());
+      await _loop(_repeatChapter() && !_stopAtEnd);
       _publish();
     }
   }

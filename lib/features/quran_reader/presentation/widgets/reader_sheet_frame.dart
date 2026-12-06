@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 class ReaderSheetFrame extends StatefulWidget {
@@ -80,7 +81,7 @@ class _ReaderSheetFrameState extends State<ReaderSheetFrame> {
       onNotification: _handleScrollNotification,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTap: () => FocusScope.of(context).unfocus(),
+        onTap: ReaderAnalyticsService.instance.action('reader_sheet_frame.on_tap', () => FocusScope.of(context).unfocus()),
         onVerticalDragUpdate: (details) {
           final delta = details.primaryDelta ?? 0;
           if (delta == 0) {
@@ -94,7 +95,7 @@ class _ReaderSheetFrameState extends State<ReaderSheetFrame> {
             });
           }
         },
-        onVerticalDragEnd: (_) => _handleDragRelease(),
+        onVerticalDragEnd: ReaderAnalyticsService.instance.change('reader_sheet_frame.on_vertical_drag_end', (_) => _handleDragRelease()),
         child: AnimatedOpacity(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'reader_profile_store.dart';
+import '../daily/rating_prompt.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,6 +68,9 @@ class ReaderPreferences {
   static const _aiApiKeyKey = 'reader.ai.apiKey';
   static const _aiModelKey = 'reader.ai.model';
   static const _aiResponseLanguageKey = 'reader.ai.responseLanguage';
+  static const _ratingPromptAtKey = 'reader.ratingPrompt.lastPromptAt';
+  static const _ratingPromptDismissedKey = 'reader.ratingPrompt.dismissed';
+  static const _ratingPromptRatedKey = 'reader.ratingPrompt.rated';
   static const _legacyBookmarkPageKey = 'reader.bookmarkPage';
   static const _legacyCustomFontColorEnabledKey =
       'reader.customFontColorEnabled';
@@ -74,6 +78,124 @@ class ReaderPreferences {
 
   Future<_ProfilePreferences> get _prefs async {
     return _ProfilePreferences(await SharedPreferences.getInstance(), profileId);
+  }
+
+  Future<bool> featureHintSeen(String feature) async {
+    if (!RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(feature)) return true;
+    try { return (await _prefs).getBool('reader.featureHint.$feature') ?? false; } catch (_) { return true; }
+  }
+  Future<void> markFeatureHintSeen(String feature) async {
+    if (!RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(feature)) return;
+    await (await _prefs).setBool('reader.featureHint.$feature', true);
+  }
+
+  static Future<void> _readingToolWrites = Future<void>.value();
+
+  Future<Map<String, int>> loadReadingTime() async {
+    try {
+      final raw = (await _prefs).getString('reader.readingTime.v1');
+      if (raw == null) return {};
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final result = <String, int>{};
+      for (final entry in data.entries) {
+        final date = DateTime.tryParse(entry.key);
+        if (date != null && date.toIso8601String().substring(0, 10) == entry.key &&
+            entry.value is int && entry.value >= 0 && entry.value <= 86400000) {
+          result[entry.key] = entry.value as int;
+        }
+      }
+      return result;
+    } catch (_) { return {}; }
+  }
+
+  Future<void> restoreReadingTools(ReaderReadingToolsBackup source) {
+    final checked = ReaderReadingToolsBackup.fromJson(source.toJson());
+    final operation = _readingToolWrites.then((_) async {
+      final prefs = await _prefs;
+      final values = <String, String>{
+        'reader.readingTime.v1': jsonEncode(checked.readingTime),
+        'reader.bookmarkFolders.v1': jsonEncode(checked.bookmarkFolders),
+        'reader.surahRevisions.v1': jsonEncode(checked.surahRevisions.map((entry) => entry.toJson()).toList()),
+      };
+      final previous = {for (final key in values.keys) key: prefs.getString(key)};
+      try {
+        for (final entry in values.entries) {
+          if (!await prefs.setString(entry.key, entry.value)) {
+            throw StateError('Unable to restore reading tools.');
+          }
+        }
+      } catch (_) {
+        for (final entry in previous.entries) {
+          try {
+            if (entry.value == null) {
+              await prefs.remove(entry.key);
+            } else {
+              await prefs.setString(entry.key, entry.value!);
+            }
+          } catch (_) { /* Attempt every previous key if storage is unavailable. */ }
+        }
+        rethrow;
+      }
+    });
+    _readingToolWrites = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return operation;
+  }
+
+  Future<void> recordReadingTime(DateTime startedAt, Duration elapsed) {
+    final additions = readerReadingTimeByDay(startedAt, elapsed);
+    final operation = _readingToolWrites.then((_) async {
+      final values = await loadReadingTime();
+      for (final entry in additions.entries) {
+        values[entry.key] = ((values[entry.key] ?? 0) + entry.value).clamp(0, 86400000);
+      }
+      final dates = values.keys.toList()..sort();
+      for (final date in dates.take((dates.length - 366).clamp(0, dates.length))) {
+        values.remove(date);
+      }
+      if (!await (await _prefs).setString('reader.readingTime.v1', jsonEncode(values))) {
+        throw StateError('Unable to save reading time.');
+      }
+    });
+    _readingToolWrites = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return operation;
+  }
+
+  Future<List<ReaderSurahRevision>> loadSurahRevisions() async {
+    try {
+      final raw = (await _prefs).getString('reader.surahRevisions.v1');
+      if (raw == null) return [];
+      final values = jsonDecode(raw) as List;
+      if (values.length > 114) return [];
+      final entries = values.map((item) => ReaderSurahRevision.fromJson(Map<String, dynamic>.from(item as Map))).toList();
+      return {for (final entry in entries) entry.chapterId: entry}.values.toList();
+    } catch (_) { return []; }
+  }
+
+  Future<void> saveSurahRevisions(List<ReaderSurahRevision> entries) async {
+    if (!await (await _prefs).setString('reader.surahRevisions.v1',
+        jsonEncode(entries.map((entry) => entry.toJson()).toList()))) {
+      throw StateError('Unable to save revision schedule.');
+    }
+  }
+
+  Future<List<String>> loadBookmarkFolders() async {
+    try {
+      final raw = (await _prefs).getString('reader.bookmarkFolders.v1');
+      if (raw == null) return [];
+      final values = (jsonDecode(raw) as List).cast<String>();
+      if (values.length > 32 || values.any((name) => name.trim().isEmpty || name.length > 40)) return [];
+      return values.map((name) => name.trim()).toSet().toList();
+    } catch (_) { return []; }
+  }
+
+  Future<void> saveBookmarkFolders(List<String> folders) async {
+    final clean = folders.map((folder) => folder.trim()).toList();
+    if (clean.length > 32 || clean.any((folder) => folder.isEmpty || folder.length > 40)) {
+      throw ArgumentError('Use a folder name of 1–40 characters. Up to 32 custom folders.');
+    }
+    if (!await (await _prefs).setString('reader.bookmarkFolders.v1', jsonEncode(clean.toSet().toList()))) {
+      throw StateError('Unable to save bookmark folder.');
+    }
   }
 
   Future<int> loadLastPageNumber() async {
@@ -108,6 +230,8 @@ class ReaderPreferences {
       mushafEdition:
           MushafEditionX.fromStorageValue(prefs.getString(_mushafEditionKey)),
       fullscreenReading: prefs.getBool(_fullscreenKey) ?? false,
+      keepScreenOn: prefs.getBool('reader.keepScreenOn') ?? false,
+      lowDataReading: prefs.getBool('reader.lowDataReading') ?? false,
       showPageNumbers: prefs.getBool(_showPageNumbersKey) ?? true,
       preferImageMode: prefs.getBool(_preferImageModeKey) ?? true,
       customBrightnessEnabled:
@@ -147,6 +271,8 @@ class ReaderPreferences {
     await prefs.setString(
         _mushafEditionKey, settings.mushafEdition.storageValue);
     await prefs.setBool(_fullscreenKey, settings.fullscreenReading);
+    await prefs.setBool('reader.keepScreenOn', settings.keepScreenOn);
+    await prefs.setBool('reader.lowDataReading', settings.lowDataReading);
     await prefs.setBool(_showPageNumbersKey, settings.showPageNumbers);
     await prefs.setBool(_preferImageModeKey, settings.preferImageMode);
     await prefs.setBool(
@@ -704,6 +830,30 @@ class ReaderPreferences {
       throw StateError('Unable to save the private sync identity.');
     }
     return identity;
+  }
+
+  /// What the home screen remembers about its "rate the app" card.
+  Future<RatingPromptState> loadRatingPromptState() async {
+    final prefs = await _prefs;
+    return RatingPromptState(
+      lastPromptAt: DateTime.tryParse(
+        prefs.getString(_ratingPromptAtKey) ?? '',
+      ),
+      dismissed: prefs.getBool(_ratingPromptDismissedKey) ?? false,
+      rated: prefs.getBool(_ratingPromptRatedKey) ?? false,
+    );
+  }
+
+  Future<void> saveRatingPromptState(RatingPromptState state) async {
+    final prefs = await _prefs;
+    final at = state.lastPromptAt;
+    if (at == null) {
+      await prefs.remove(_ratingPromptAtKey);
+    } else {
+      await prefs.setString(_ratingPromptAtKey, at.toUtc().toIso8601String());
+    }
+    await prefs.setBool(_ratingPromptDismissedKey, state.dismissed);
+    await prefs.setBool(_ratingPromptRatedKey, state.rated);
   }
 
 }

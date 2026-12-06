@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
@@ -19,7 +20,7 @@ class QuranBookmarksScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ReaderSettings>(
+    return ReaderAnalyticsScreen(name: 'quran_bookmarks', child: ValueListenableBuilder<ReaderSettings>(
       valueListenable: controller.settingsListenable,
       builder: (context, settings, _) {
         return Theme(
@@ -69,6 +70,6 @@ class QuranBookmarksScreen extends StatelessWidget {
           ),
         );
       },
-    );
+    ));
   }
 }

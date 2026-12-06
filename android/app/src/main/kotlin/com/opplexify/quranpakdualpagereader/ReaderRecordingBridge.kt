@@ -134,7 +134,11 @@ internal class ReaderRecordingBridge(private val activity: Activity, engine: Flu
                         require(file.isFile && file.length() == (metadata["bytes"] as Number).toLong()) { "Lesson recording not found." }
                         file
                     }
-                    playFiles(owner, files, ids)
+                    val startMillis = number(a["startMillis"] ?: 0, 0, 59999).toInt()
+                    if (startMillis > 0) {
+                        require(ids.size == 1 && startMillis < (readMetadata(profile, ids[0])["durationMillis"] as Number).toInt()) { "Choose a timestamp inside this recording." }
+                    }
+                    playFiles(owner, files, ids, startMillis = startMillis)
                     result.success(audioStatus(owner))
                 }
                 "lessonPlayBytes" -> {
@@ -330,14 +334,14 @@ internal class ReaderRecordingBridge(private val activity: Activity, engine: Flu
         })
     }
 
-    private fun playFiles(owner: String, files: List<File>, ids: List<String>, keepPreview: Boolean = false) {
+    private fun playFiles(owner: String, files: List<File>, ids: List<String>, keepPreview: Boolean = false, startMillis: Int = 0) {
         require(recorder == null) { "Stop recording before playback." }
         if (!keepPreview) stopAudio()
         audioOwner = owner; audioFiles = files; audioIds = ids; audioIndex = 0
         lastAudioOwner = null; lastAudioError = null
-        startAudio(owner)
+        startAudio(owner, startMillis)
     }
-    private fun startAudio(owner: String) {
+    private fun startAudio(owner: String, startMillis: Int = 0) {
         player?.release(); player = null
         val next = MediaPlayer()
         player = next; preparing = true
@@ -349,7 +353,17 @@ internal class ReaderRecordingBridge(private val activity: Activity, engine: Flu
             if (disposed || !foreground || player !== it || audioOwner != owner) {
                 if (player === it) stopAudio(owner) else it.release()
             } else {
-                try { preparing = false; it.start() }
+                try {
+                    if (startMillis > 0) {
+                        require(startMillis < it.duration) { "Choose a timestamp inside this recording." }
+                        it.setOnSeekCompleteListener { ready ->
+                            if (!disposed && foreground && player === ready && audioOwner == owner) {
+                                try { preparing = false; ready.start() } catch (_: Exception) { playbackFailed(owner) }
+                            }
+                        }
+                        it.seekTo(startMillis)
+                    } else { preparing = false; it.start() }
+                }
                 catch (_: Exception) { playbackFailed(owner) }
             }
         }

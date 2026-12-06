@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
@@ -73,11 +74,11 @@ class _ReaderTranslationDrawerState extends State<ReaderTranslationDrawer> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     InkWell(
-                      onTap: () {
+                      onTap: ReaderAnalyticsService.instance.action('reader_translation_drawer.on_tap', () {
                         setState(() {
                           _expanded = !_expanded;
                         });
-                      },
+                      }),
                       borderRadius: BorderRadius.circular(AppRadii.md),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 48),
@@ -168,7 +169,7 @@ class _ReaderTranslationDrawerState extends State<ReaderTranslationDrawer> {
                                 child: SelectableText(
                                   translation.isEmpty ? tr(context, 'Translation is unavailable for this page.') : translation,
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    height: 1.6,
+                                    height: AppTheme.scriptLineHeight(1.6),
                                   ),
                                 ),
                               ),

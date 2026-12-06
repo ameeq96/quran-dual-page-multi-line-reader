@@ -365,7 +365,7 @@ class WorshipSchedule {
         ((masjid['longitude'] as num).toDouble() - settings.location!.longitude)
                 .abs() <
             .02 &&
-        key.compareTo(masjid!['validFrom'] as String) >= 0 &&
+        key.compareTo(masjid['validFrom'] as String) >= 0 &&
         key.compareTo(masjid['validUntil'] as String) <= 0) {
       for (final entry in (masjid['times'] as Map).entries) {
         final jamaatDay = day.add(

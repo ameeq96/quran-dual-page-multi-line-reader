@@ -1,9 +1,11 @@
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -13,6 +15,8 @@ import '../../domain/models/quran_asset_pack_download.dart';
 import '../../domain/models/reader_admin_config.dart';
 import '../../domain/models/reader_settings.dart';
 import 'quran_asset_pack_catalog_service.dart';
+import 'reader_offline_audit_service.dart';
+import 'reader_pack_transfer_service.dart';
 import 'quran_zip_extraction_service.dart';
 import 'quran_resumable_download_service.dart';
 
@@ -102,6 +106,28 @@ class QuranOfflinePackService {
   Future<void> discardPartialOfflinePack(MushafEdition edition) async {
     await initialize();
     await _resumableDownloads.discardEdition(edition, _archiveRoot, pageRoot: _offlineRoot);
+  }
+
+  Future<int?> estimateDownloadBytes(QuranZipAssetPack pack) async {
+    try {
+      final uri = _validatedDownloadUri(pack);
+      final response = await _dio.headUri<void>(uri,
+        options: Options(responseType: ResponseType.plain, receiveTimeout: const Duration(seconds: 8),
+          sendTimeout: const Duration(seconds: 8), headers: {'Accept-Encoding': 'identity'},
+          validateStatus: (status) => status == 200 || status == 206));
+      final encoding = response.headers.value('content-encoding');
+      if (encoding != null && encoding != 'identity') return null;
+      final bytes = int.tryParse(response.headers.value('content-length') ?? '');
+      return bytes != null && bytes > 0 ? bytes : null;
+    } catch (_) { return null; }
+  }
+
+  Future<void> clearCompletedArchiveCache() async {
+    await initialize();
+    if (kIsWeb) return;
+    await for (final entry in _archiveRoot!.list(recursive: true, followLinks: false)) {
+      if (entry is File && entry.path.endsWith('.zip')) await entry.delete();
+    }
   }
 
   Future<QuranPackStorageInfo> offlinePackStorageInfo() async {
@@ -221,6 +247,113 @@ class QuranOfflinePackService {
     return Map<MushafEdition, QuranDownloadedAssetPack>.unmodifiable(entries);
   }
 
+  Future<({String version, String folderName, Map<int, Uint8List> pages})> scansForLocalTransfer({
+    required MushafEdition edition, required String seedSource, required int leading,
+    bool Function()? cancelled, void Function(int, int)? onProgress}) async {
+    await initialize();
+    final audit = ReaderOfflineAuditService();
+    final sources = <int, String>{};
+    String version; String folder;
+    if (seedSource.startsWith('assets/asset_packs/')) {
+      final parts = seedSource.split('/');
+      if (parts.length != 5) throw const FormatException('Invalid bundled scan path.');
+      folder = parts[2]; version = parts[3];
+      final prefix = 'assets/asset_packs/$folder/$version/';
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      for (final key in manifest.listAssets().where((key) => key.startsWith(prefix))) {
+        final name = key.substring(prefix.length);
+        final match = RegExp(r'^([0-9]{1,5})\.(webp|png|jpg|jpeg)$').firstMatch(name);
+        if (match == null) continue;
+        final page = int.parse(match[1]!);
+        if (sources.containsKey(page)) throw const FormatException('Duplicate page images in Quran pack.');
+        sources[page] = key;
+      }
+    } else {
+      final pack = (await loadDownloadedZipPacks())[edition];
+      if (pack == null) throw StateError('Download this Quran edition before sharing it.');
+      final current = localFilePathForPage(edition: edition, pack: pack.toRemoteAssetPack(), importedPageNumber: leading + 1);
+      if (current != seedSource) throw StateError('The scan pack changed. Reopen these tools.');
+      folder = pack.folderName; version = pack.version;
+      for (final number in pack.availableImportedPages) {
+        final source = localFilePathForPage(edition: edition, pack: pack.toRemoteAssetPack(), importedPageNumber: number);
+        if (source == null) throw StateError('A Quran page is missing. Run the offline check.');
+        sources[number] = source;
+      }
+    }
+    final pages = <int, Uint8List>{}; var total = 0; var completed = 0;
+    for (final entry in sources.entries) {
+      if (cancelled?.call() ?? false) throw StateError('Transfer preparation cancelled.');
+      final bytes = await audit.localBytes(entry.value);
+      if (bytes == null) throw StateError('A Quran page is not available offline.');
+      total += bytes.length;
+      if (total > ReaderPackTransferService.maxBytes - ReaderPackTransferService.maxHeaderBytes) {
+        throw const FormatException('Quran transfer package is too large.');
+      }
+      pages[entry.key] = bytes; onProgress?.call(++completed, sources.length);
+      await Future<void>.delayed(Duration.zero);
+    }
+    return (version: version, folderName: folder, pages: pages);
+  }
+
+  Future<QuranDownloadedAssetPack> importSharedScans(ReaderTransferredPack shared, {
+    bool Function()? cancelled, void Function(int, int)? onProgress}) async {
+    await initialize();
+    var count = 0;
+    for (final bytes in shared.pages.values) {
+      if (cancelled?.call() ?? false) throw StateError('Quran import cancelled.');
+      await ReaderOfflineAuditService.verifyImage(bytes);
+      onProgress?.call(++count, shared.pages.length * 2);
+    }
+    final edition = MushafEdition.register(shared.edition);
+    if (edition == null) throw const FormatException('Invalid Quran edition.');
+    final version = shared.importedVersion;
+    if (kIsWeb) {
+      final generation = '${version}_${DateTime.now().microsecondsSinceEpoch}';
+      try {
+        for (final entry in shared.pages.entries) {
+          if (cancelled?.call() ?? false) throw StateError('Quran import cancelled.');
+          final extension = shared.extensions[entry.key]!;
+          await BrowserFileStore.instance.putBytes(_browserPageKey(edition, generation, entry.key, extension), entry.value,
+            extension == 'jpg' ? 'image/jpeg' : 'image/$extension');
+          onProgress?.call(++count, shared.pages.length * 2);
+        }
+        if (cancelled?.call() ?? false) throw StateError('Quran import cancelled.');
+        final extensions = <String,int>{};
+        for (final e in shared.extensions.values) { extensions[e] = (extensions[e] ?? 0) + 1; }
+        return await _publishBrowserPack(edition: edition,folderName:shared.folderName,version:version,
+          sourceUrl:'local-transfer:${shared.sha256}',pages:shared.pages.keys.toList(),extensions:extensions,cacheGeneration:generation);
+      } catch (_) {
+        await BrowserFileStore.instance.removePrefix('edition:${edition.storageValue}:page:$generation:');
+        rethrow;
+      }
+    }
+    final staging = Directory('${_offlineRoot!.path}${Platform.pathSeparator}.incoming_shared_${DateTime.now().microsecondsSinceEpoch}');
+    final destination = Directory(_packDirectoryPath(edition, version));
+    final rootPath = _offlineRoot!.absolute.path + Platform.pathSeparator;
+    if (!staging.absolute.path.startsWith(rootPath) || !destination.absolute.path.startsWith(rootPath)) {
+      throw StateError('Invalid scan import directory.');
+    }
+    await staging.create();
+    try {
+      final extensions = <String,int>{};
+      for (final entry in shared.pages.entries) {
+        if (cancelled?.call() ?? false) throw StateError('Quran import cancelled.');
+        final extension = shared.extensions[entry.key]!; extensions[extension] = (extensions[extension] ?? 0) + 1;
+        await File('${staging.path}${Platform.pathSeparator}${entry.key.toString().padLeft(3, '0')}.$extension').writeAsBytes(entry.value,flush:true);
+        onProgress?.call(++count, shared.pages.length * 2);
+      }
+      final pack = QuranDownloadedAssetPack(edition:edition,folderName:shared.folderName,version:version,
+        sourceUrl:'local-transfer:${shared.sha256}',directoryPath:destination.path,archivePath:'',
+        pageCount:shared.pages.length,fileExtension:_mostCommonExtension(extensions),
+        availableImportedPages:shared.pages.keys.toList()..sort(),completedAtIso:DateTime.now().toUtc().toIso8601String());
+      await _writeManifest(pack,directoryPath:staging.path);
+      if (cancelled?.call() ?? false) throw StateError('Quran import cancelled.');
+      await _commitStagedPack(staging,destination); _clearLocalPagePathCacheForEdition(edition); return pack;
+    } finally {
+      if (await staging.exists()) await staging.delete(recursive:true);
+    }
+  }
+
   Future<bool> hasEditionPack({
     required MushafEdition edition,
     required ReaderRemoteAssetPack pack,
@@ -288,16 +421,17 @@ class QuranOfflinePackService {
     void Function(double progress)? onProgress,
     void Function(QuranPackTransferProgress)? onTransferProgress,
     CancelToken? cancelToken,
+    bool repair = false,
   }) async {
     await initialize();
     _validatedDownloadUri(zipPack);
     final version = _versionForZipPack(zipPack);
     if (kIsWeb) {
-      return _downloadBrowserZipPack(zipPack: zipPack, version: version, onProgress: onProgress, onTransferProgress: onTransferProgress, cancelToken: cancelToken);
+      return _downloadBrowserZipPack(zipPack: zipPack, version: version, onProgress: onProgress, onTransferProgress: onTransferProgress, cancelToken: cancelToken, repair: repair);
     }
     final manifestFile = File(_manifestPath(zipPack.edition, version));
     final existing = _readManifest(manifestFile);
-    if (existing != null && existing.sourceUrl == zipPack.url &&
+    if (!repair && existing != null && existing.sourceUrl == zipPack.url &&
         existing.pageCount > 0 &&
         _downloadedPackHasUsableFiles(existing)) {
       onProgress?.call(1);
@@ -479,10 +613,11 @@ class QuranOfflinePackService {
     void Function(double progress)? onProgress,
     void Function(QuranPackTransferProgress)? onTransferProgress,
     CancelToken? cancelToken,
+    bool repair = false,
   }) async {
     final store = BrowserFileStore.instance;
     final existing = _readBrowserManifest(store.manifests[_browserManifestKey(zipPack.edition)]);
-    if (existing != null && existing.sourceUrl == zipPack.url && existing.version == version && _downloadedPackHasUsableFiles(existing)) {
+    if (!repair && existing != null && existing.sourceUrl == zipPack.url && existing.version == version && _downloadedPackHasUsableFiles(existing)) {
       onProgress?.call(1);
       return existing;
     }

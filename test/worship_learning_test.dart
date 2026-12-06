@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +109,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       var checkedViews = 0;
+      final semantics = tester.ensureSemantics();
+      try {
 
       Future<void> waitFor(bool Function() done) async {
         for (var i = 0; i < 100 && !done(); i++) {
@@ -182,6 +186,10 @@ void main() {
               180,
               scrollable: verticalScroll,
             );
+            final counterData = tester.getSemantics(counter.hitTestable()).getSemanticsData();
+            expect(counterData.hasAction(ui.SemanticsAction.tap), isTrue);
+            expect(counterData.label, contains('0/3'));
+            expect(counterData.label, isNot(contains('Read & listen')));
             await tester.tap(counter.hitTestable());
             await waitFor(() => store.tasbeehCounts['morning_ikhlas'] == 1);
             expect(store.tasbeehCounts['evening_ikhlas'], isNull);
@@ -213,7 +221,7 @@ void main() {
             await tester.pumpAndSettle();
           } else {
             expect(
-              find.byType(DropdownButtonFormField<String>),
+              find.byType(ReaderSearchableDropdown<String>),
               findsOneWidget,
             );
             expect(
@@ -221,7 +229,7 @@ void main() {
               findsNothing,
               reason: 'Guide stays gated until user selects a school',
             );
-            await tester.tap(find.byType(DropdownButtonFormField<String>));
+            await tester.tap(find.byType(ReaderSearchableDropdown<String>));
             await tester.pumpAndSettle();
             final label = language == ReaderLanguage.urdu
                 ? 'حنفی'
@@ -283,6 +291,9 @@ void main() {
         expect(reloaded.tasbeehCounts['morning_ikhlas'], 1);
       }
       expect(checkedViews, 9);
+      } finally {
+        semantics.dispose();
+      }
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );

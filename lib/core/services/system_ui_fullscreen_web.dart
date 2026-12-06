@@ -34,3 +34,37 @@ Future<void> setBrowserFullscreen(bool enabled) async {
     // Keep in-app reading available if the browser refuses fullscreen.
   }
 }
+
+@JS('navigator')
+external _WakeNavigator get _wakeNavigator;
+extension type _WakeNavigator(JSObject _) implements JSObject { external _WakeLock? get wakeLock; }
+extension type _WakeLock(JSObject _) implements JSObject { external JSPromise<_WakeSentinel> request(String type); }
+extension type _WakeSentinel(JSObject _) implements JSObject {
+  external bool get released;
+  external JSPromise<JSAny?> release();
+}
+_WakeSentinel? _wakeSentinel;
+bool _wakeWanted = false;
+Future<bool>? _wakeRequest;
+Future<bool> setReaderAwake(bool enabled) async {
+  _wakeWanted = enabled;
+  if (!enabled) {
+    final held = _wakeSentinel; _wakeSentinel = null;
+    try { if (held != null && !held.released) await held.release().toDart; } catch (_) {}
+    return true;
+  }
+  if (_wakeSentinel != null && !_wakeSentinel!.released) return true;
+  if (_wakeRequest != null) return _wakeRequest!;
+  final request = () async {
+    try {
+      final lock = _wakeNavigator.wakeLock;
+      if (lock == null) return false;
+      final held = await lock.request('screen').toDart;
+      if (!_wakeWanted) { await held.release().toDart; return false; }
+      _wakeSentinel = held;
+      return true;
+    } catch (_) { return false; }
+  }();
+  _wakeRequest = request;
+  try { return await request; } finally { if (identical(_wakeRequest, request)) _wakeRequest = null; }
+}

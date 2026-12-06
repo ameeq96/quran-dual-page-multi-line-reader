@@ -12,7 +12,8 @@ class PrayerPlatform {
   Stream<Map<String, dynamic>> get messages => const Stream.empty();
   Future<Map<String, dynamic>> _call(String method, [Map<String, dynamic>? args]) async {
     if (!isAndroid) return {};
-    final value = await _channel.invokeMethod<dynamic>(method, args).timeout(const Duration(seconds: 20));
+    final timeout = Duration(seconds: method == 'location' || method == 'requestNotificationPermission' ? 90 : 20);
+    final value = await _channel.invokeMethod<dynamic>(method, args).timeout(timeout);
     return value is Map ? Map<String, dynamic>.from(value) : {};
   }
   Future<Map<String, dynamic>> status() => _call('status');

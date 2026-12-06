@@ -85,12 +85,29 @@ class PrayerPlatform {
   }
   Future<void> stop() async { _audio.pause(); _audio.currentTime = 0; }
   Future<Map<String, dynamic>> location() async {
-    final position = await html.window.navigator.geolocation.getCurrentPosition(
-      enableHighAccuracy: false, timeout: const Duration(seconds: 12), maximumAge: const Duration(minutes: 10));
-    return {'latitude': position.coords!.latitude, 'longitude': position.coords!.longitude,
-      'accuracyMeters': position.coords!.accuracy, 'zone': _zoneFormatter().resolvedOptions().timeZone,
-      'label': 'Current location'};
+    if (html.window.isSecureContext == false) {
+      throw const FormatException('Current location requires HTTPS. Choose a city manually.');
+    }
+    try {
+      final position = await html.window.navigator.geolocation.getCurrentPosition(
+        enableHighAccuracy: false, timeout: const Duration(seconds: 15), maximumAge: const Duration(minutes: 10))
+          .timeout(const Duration(seconds: 60));
+      final coords = position.coords;
+      if (coords == null) throw const FormatException('Location is unavailable. Choose a city manually.');
+      return {'latitude': coords.latitude, 'longitude': coords.longitude,
+        'accuracyMeters': coords.accuracy, 'zone': _zoneFormatter().resolvedOptions().timeZone,
+        'label': 'Current location'};
+    } on html.PositionError catch (error) {
+      throw FormatException(switch (error.code) {
+        html.PositionError.PERMISSION_DENIED => 'Allow location for this website in browser settings, then try again, or choose a city manually.',
+        html.PositionError.TIMEOUT => 'Location timed out. Try again or choose a city manually.',
+        _ => 'Location is unavailable. Turn on location services or choose a city manually.',
+      });
+    } on TimeoutException {
+      throw const FormatException('Location permission was not completed. Try again or choose a city manually.');
+    }
   }
+
   Future<Map<String, dynamic>> requestExactAlarm() => status();
   Future<Map<String, dynamic>> requestNotifications() async {
     if (html.Notification.supported) await html.Notification.requestPermission();

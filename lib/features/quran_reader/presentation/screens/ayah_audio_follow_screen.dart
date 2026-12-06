@@ -1,3 +1,5 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_voice_assistant.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
@@ -51,7 +53,7 @@ class _AyahAudioFollowScreenState extends State<AyahAudioFollowScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    return AnimatedBuilder(
+    return ReaderAnalyticsScreen(name: 'ayah_audio_follow', child: AnimatedBuilder(
       animation: Listenable.merge([
         controller.settingsListenable,
         controller.experienceListenable,
@@ -69,7 +71,7 @@ class _AyahAudioFollowScreenState extends State<AyahAudioFollowScreen> {
                   largerText: experience.largerTextMode,
                 ),
           child: Scaffold(
-            appBar: AppBar(title: Text(_t('Ayah audio follow'))),
+            appBar: AppBar(title: Text(_t('Ayah audio follow')), actions: const [ReaderVoiceControlButton()]),
             body: SafeArea(
               child: Column(
                 children: [
@@ -104,9 +106,9 @@ class _AyahAudioFollowScreenState extends State<AyahAudioFollowScreen> {
                           SwitchListTile.adaptive(
                             title: Text(_t('Enable Ayah follow')),
                             value: experience.recitationSyncEnabled,
-                            onChanged: _saving || !controller.isAudioEnabled
+                            onChanged: ReaderAnalyticsService.instance.change('ayah_audio_follow_screen.is_audio_enabled', _saving || !controller.isAudioEnabled
                                 ? null
-                                : _setFollow,
+                                : _setFollow),
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -134,7 +136,7 @@ class _AyahAudioFollowScreenState extends State<AyahAudioFollowScreen> {
           ),
         );
       },
-    );
+    ));
   }
 }
 

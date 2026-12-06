@@ -33,6 +33,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   shared_preferences: ^2.3.2
+  audio_session: 0.1.25
+  firebase_core: 4.4.0
+  firebase_analytics: 12.1.1
   qr_flutter: 4.1.0
   crypto: 3.0.7
   connectivity_plus: 6.1.5
@@ -90,6 +93,15 @@ flutter:
     - family: WorkSans
       fonts:
         - asset: assets/fonts/WorkSans.ttf
+    # Interface script faces (also SIL OFL, variable wght): Nastaliq for the
+    # Urdu interface, Naskh for the Arabic one. AppTheme adds them as
+    # fallbacks behind the brand faces for those two languages only.
+    - family: NotoNastaliqUrdu
+      fonts:
+        - asset: assets/fonts/NotoNastaliqUrdu.ttf
+    - family: NotoNaskhArabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

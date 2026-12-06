@@ -1,3 +1,4 @@
+import '../core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -77,7 +78,36 @@ class ReaderLocalization extends ChangeNotifier {
     if (!saved) throw StateError('Unable to save interface language.');
     if (_profileId != profileId) return;
     _language = language;
+    ReaderAnalyticsService.instance.preference('language', locale.languageCode);
     notifyListeners();
+  }
+
+  /// Arabic-script forms of proper nouns the data provides (surah names),
+  /// keyed by the Latin form used in English strings.
+  static final Map<String, String> _arabicNames = <String, String>{};
+
+  /// Registers Arabic-script names (for example `Al-Baqarah` -> `البقرة`) so
+  /// Urdu and Arabic sentences show them instead of the Latin spelling. Only
+  /// values placed inside a translated sentence are swapped; a string that
+  /// is just a name (it may be the user's own bookmark label) is left alone.
+  static void registerArabicNames(Map<String, String> names) {
+    for (final entry in names.entries) {
+      final latin = entry.key.trim();
+      final arabic = entry.value.trim();
+      if (latin.isNotEmpty && arabic.isNotEmpty) _arabicNames[latin] = arabic;
+    }
+  }
+
+  bool get _usesArabicScript =>
+      _language == ReaderLanguage.urdu || _language == ReaderLanguage.arabic;
+
+  /// The Arabic-script form of [latin] when the interface is Urdu or Arabic
+  /// and the data supplied one; otherwise [latin] itself.
+  String properName(String latin, {String? arabic}) {
+    if (!_usesArabicScript) return latin;
+    final known = arabic?.trim();
+    if (known != null && known.isNotEmpty) return known;
+    return _arabicNames[latin.trim()] ?? latin;
   }
 
   String translate(String source, {Map<String, Object?> args = const {}}) {
@@ -85,7 +115,9 @@ class ReaderLocalization extends ChangeNotifier {
     if (_language == ReaderLanguage.english) return english;
     final directKey = _allTranslations.containsKey(source) ? source : english;
     final direct = _allTranslations[directKey];
-    if (direct != null) return _format(_select(directKey, direct), args);
+    if (direct != null) {
+      return _format(_select(directKey, direct), _translatedValues(args));
+    }
     if (!RegExp('[A-Za-z]').hasMatch(english)) return english;
     for (final template in _templates) {
       final match = template.pattern.firstMatch(english);
@@ -94,13 +126,34 @@ class ReaderLocalization extends ChangeNotifier {
         for (var i = 0; i < template.names.length; i++)
           template.names[i]: match.group(i + 1),
       };
-      return _format(_select(template.source, template.translation), values);
+      return _format(
+        _select(template.source, template.translation),
+        _translatedValues(values),
+      );
     }
     return english;
   }
 
+  /// Surah names dropped into a translated sentence take their registered
+  /// Arabic-script form in Urdu and Arabic. Other values are left exactly as
+  /// given: callers pass labels already translated (see `ReaderMessages`).
+  Map<String, Object?> _translatedValues(Map<String, Object?> values) {
+    if (values.isEmpty) return values;
+    return <String, Object?>{
+      for (final entry in values.entries)
+        entry.key: entry.value is String
+            ? _translatedValue(entry.value! as String)
+            : entry.value,
+    };
+  }
+
+  String _translatedValue(String value) {
+    if (!_usesArabicScript) return value;
+    return _arabicNames[value] ?? value;
+  }
+
   String _select(String source, (String, String) value) => switch (_language) {
-        ReaderLanguage.arabic => readerArabicTranslations[source] ?? source,
+        ReaderLanguage.arabic => _readerUtilityTranslations[source]?.$3 ?? readerArabicTranslations[source] ?? source,
         ReaderLanguage.urdu => value.$1,
         _ => value.$2,
       };
@@ -143,22 +196,167 @@ class _TranslationTemplate {
     patternText.write(RegExp.escape(source.substring(offset)));
     patternText.write(r'$');
     pattern = RegExp(patternText.toString());
+    literalLength =
+        source.replaceAll(RegExp(r'\{[^{}]+\}'), '').length;
   }
 
   final String source;
   final (String, String) translation;
   late final RegExp pattern;
   late final List<String> names;
+
+  /// Characters of fixed text; more fixed text means a more specific match.
+  late final int literalLength;
 }
 
 final _allTranslations = <String, (String, String)>{
   ..._translations,
   ...readerExtraTranslations,
+  ..._readerUtilityTranslations.map((key, value) => MapEntry(key, (value.$1, value.$2))),
 };
-final _templates = _allTranslations.entries
-    .where((entry) => entry.key.contains('{'))
-    .map((entry) => _TranslationTemplate(entry.key, entry.value))
-    .toList(growable: false);
+
+const _readerUtilityTranslations = <String, (String, String, String)>{
+  'Ayah of the day': ('آج کی آیت', 'Aaj ki Ayah', 'آية اليوم'),
+  'Offline': ('آف لائن', 'Offline', 'دون اتصال'),
+  'Page numbers': ('صفحہ نمبر', 'Safha number', 'أرقام الصفحات'),
+  'Your progress': ('آپ کی پیش رفت', 'Aap ki pesh raft', 'تقدمك'),
+  'See your reading progress and choose a daily goal.': ('مطالعے کی پیش رفت دیکھیں اور روزانہ کا ہدف منتخب کریں۔', 'Mutaleay ki pesh raft dekhein aur roz ka hadaf chunein.', 'تابع تقدم قراءتك واختر هدفا يوميا.'),
+  'Save backup': ('بیک اپ محفوظ کریں', 'Backup save karein', 'حفظ نسخة احتياطية'),
+  'Choose a saved backup file. Restoring replaces this profile’s reading data.': ('محفوظ بیک اپ فائل منتخب کریں۔ بحالی سے اس پروفائل کا موجودہ ڈیٹا بدل جائے گا۔', 'Save backup file chunein. Restore se is profile ka mojooda data badal jayega.', 'اختر ملف نسخة احتياطية محفوظة. الاستعادة تستبدل بيانات القراءة لهذا الملف الشخصي.'),
+  'Backup ready to restore.': ('بیک اپ بحالی کے لیے تیار ہے۔', 'Backup restore ke liye tayyar hai.', 'النسخة الاحتياطية جاهزة للاستعادة.'),
+  'Paste backup text instead': ('یا بیک اپ کا متن پیسٹ کریں', 'Ya backup ka matn paste karein', 'أو الصق نص النسخة الاحتياطية'),
+  'Backup text': ('بیک اپ کا متن', 'Backup ka matn', 'نص النسخة الاحتياطية'),
+  'More preferences': ('مزید ترجیحات', 'Mazeed tarjeehat', 'تفضيلات إضافية'),
+  'Each person keeps separate progress, bookmarks and notes on this device. Profiles do not have passwords.': ('اس ڈیوائس پر ہر شخص کی پیش رفت، بک مارکس اور نوٹس الگ ہیں۔ پروفائلز کے پاس ورڈ نہیں ہیں۔', 'Is device par har shakhs ki pesh raft, bookmarks aur notes alag hain. Profiles ke password nahin.', 'لكل شخص تقدمه وعلاماته وملاحظاته على هذا الجهاز. الملفات الشخصية دون كلمات مرور.'),
+  'Recent copies of your data are saved here so you can undo changes. Removing app or browser data also removes these copies.': ('تبدیلی واپس کرنے کے لیے ڈیٹا کی حالیہ نقول یہاں محفوظ ہوتی ہیں۔ ایپ یا براؤزر کا ڈیٹا مٹانے سے یہ نقول بھی مٹ جاتی ہیں۔', 'Tabdeeli wapas karne ke liye data ki haal ki copies yahan hain. App ya browser data mitane se yeh bhi mit jayengi.', 'تُحفظ هنا نسخ حديثة من بياناتك للتراجع عن التغييرات. حذف بيانات التطبيق أو المتصفح يحذف هذه النسخ أيضا.'),
+  'Reader tools': ('ریڈر کے ٹولز', 'Reader ke tools', 'أدوات القراءة'),
+  'History, Tajweed & audio downloads': ('مطالعے کی تاریخ، تجوید اور ڈاؤن لوڈ آڈیو', 'Mutalea, Tajweed aur audio downloads', 'سجل القراءة والتجويد والتنزيلات الصوتية'),
+  'Reading history': ('مطالعے کی تاریخ', 'Mutalea ki tareekh', 'سجل القراءة'),
+  'Tajweed guide': ('تجوید کی رہنمائی', 'Tajweed rehnumai', 'دليل التجويد'),
+  'Audio downloads': ('ڈاؤن لوڈ شدہ آڈیو', 'Download shuda audio', 'التنزيلات الصوتية'),
+  'Audio storage': ('آڈیو کا استعمال کردہ اسٹوریج', 'Audio storage', 'مساحة الصوت'),
+  'Last 7 days': ('گزشتہ ۷ دن', 'Pichhle 7 din', 'آخر ٧ أيام'),
+  'Last 30 days': ('گزشتہ ۳۰ دن', 'Pichhle 30 din', 'آخر ٣٠ يوما'),
+  'All history': ('مکمل تاریخ', 'Poori tareekh', 'السجل الكامل'),
+  'Your reading history will appear here.': ('آپ کے مطالعے کی تاریخ یہاں نظر آئے گی۔', 'Aap ke mutaleay ki tareekh yahan hogi.', 'سيظهر سجل قراءتك هنا.'),
+  'Download this Mushaf edition before opening its history.': ('اس تاریخ کا صفحہ کھولنے کے لیے مصحف کا یہی نسخہ ڈاؤن لوڈ کریں۔', 'Pehle Mushaf ka yahi nuskha download karein.', 'نزّل نسخة المصحف هذه قبل فتح سجلها.'),
+  'Choose backup file': ('بیک اپ فائل منتخب کریں', 'Backup file chunein', 'اختيار ملف النسخة الاحتياطية'),
+  'Unable to read backup (maximum 4 MB).': ('بیک اپ نہیں پڑھا جا سکا؛ حد ۴ ایم بی ہے۔', 'Backup nahin parh saka; had 4 MB hai.', 'تعذرت قراءة النسخة الاحتياطية؛ الحد ٤ ميغابايت.'),
+  'Volume buttons turn pages': ('آواز کے بٹن سے صفحہ بدلیں', 'Volume buttons se safha badlein', 'تقليب الصفحات بأزرار الصوت'),
+  'Volume down: next page. Volume up: previous page. Audio keeps normal volume controls.': ('آواز کم: اگلا صفحہ۔ آواز زیادہ: پچھلا صفحہ۔ تلاوت کے دوران آواز معمول کے مطابق بدلے گی۔', 'Volume down: agla safha. Volume up: pichhla safha. Audio mein volume normal rahega.', 'خفض الصوت: الصفحة التالية. رفعه: السابقة. أثناء التلاوة تعمل أزرار الصوت كالمعتاد.'),
+  'Unable to save settings.': ('ترتیبات محفوظ نہیں ہو سکیں۔', 'Settings save nahin ho sakeen.', 'تعذر حفظ الإعدادات.'),
+  'Stop at end of Surah': ('سورت مکمل ہونے پر روکیں', 'Surah ke aakhir par rokein', 'الإيقاف عند نهاية السورة'),
+  'Finish this Surah even when repeat is enabled.': ('دہرانا فعال ہو تب بھی یہ سورت مکمل ہونے پر رک جائے۔', 'Repeat ho tab bhi is Surah ke aakhir par rukay.', 'تتوقف التلاوة عند نهاية السورة حتى مع تفعيل التكرار.'),
+  'Manage Quran editions': ('قرآن کے نسخوں کا انتظام', 'Quran nuskhon ka intizam', 'إدارة نسخ المصحف'),
+  'No downloaded audio.': ('کوئی آڈیو ڈاؤن لوڈ نہیں ہے۔', 'Koi audio download nahin.', 'لا توجد ملفات صوتية منزّلة.'),
+  'Remove download?': ('ڈاؤن لوڈ حذف کریں؟', 'Download hata dein?', 'حذف التنزيل؟'),
+  'You can download this audio again later.': ('یہ آڈیو بعد میں دوبارہ ڈاؤن لوڈ کی جا سکتی ہے۔', 'Yeh audio baad mein dobara download ho sakti hai.', 'يمكنك تنزيل هذا الصوت مجددا لاحقا.'),
+  'Unable to remove download.': ('ڈاؤن لوڈ حذف نہیں ہو سکا۔', 'Download nahin hat saka.', 'تعذر حذف التنزيل.'),
+  'Articulation points': ('مخارجِ حروف', 'Makharij', 'مخارج الحروف'),
+  'Ghunnah': ('غنہ', 'Ghunnah', 'الغنة'),
+  'Natural madd': ('مدِ طبیعی', 'Madd tabi’i', 'المد الطبيعي'),
+  'Stopping and restarting': ('وقف اور ابتدا', 'Waqf aur ibtida', 'الوقف والابتداء'),
+  'Practice letters': ('مشق کے حروف', 'Mashq ke huroof', 'حروف التدريب'),
+  'Practise each letter’s articulation point with a teacher. Keep similar letters distinct.': ('استاد سے حروف کے مخارج کی مشق کریں۔ ملتے جلتے حروف الگ ادا کریں۔', 'Ustad se makharij ki mashq karein. Milte huroof alag ada karein.', 'تدرّب على مخارج الحروف مع معلم، وميّز الحروف المتشابهة.'),
+  'Noon or meem with shaddah has a nasal sound held for two counts.': ('نون یا میم مشدد میں دو حرکت کا غنہ ہوتا ہے۔', 'Noon ya meem mushaddad mein do harakat ghunnah hota hai.', 'في النون والميم المشددتين غنة مقدارها حركتان.'),
+  'Natural madd lasts two counts. Other madd types have different rules.': ('مدِ طبیعی دو حرکت ہے۔ دوسری اقسام کے احکام مختلف ہیں۔', 'Madd tabi’i do harakat hai. Doosri aqsam ke ahkam alag hain.', 'المد الطبيعي حركتان، وللمدود الأخرى أحكام مختلفة.'),
+  'Learn stop signs and suitable restarting points with a teacher.': ('استاد سے علاماتِ وقف اور درست ابتدا سیکھیں۔', 'Ustad se waqf aur sahi ibtida seekhein.', 'تعلّم علامات الوقف ومواضع الابتداء المناسبة مع معلم.'),
+  'Study prompts for practice with a qualified teacher. Letter patterns below are not Quran quotations. Original scans are unchanged.': ('مستند استاد کے ساتھ مشق کی رہنمائی۔ نیچے حروف مشق کے لیے ہیں، قرآنی اقتباس نہیں۔ اصل اسکین تبدیل نہیں ہوئے۔', 'Ustad ke saath mashq ki rehnumai. Neeche huroof mashq ke liye hain, Qurani iqtibas nahin. Asal scans wahi hain.', 'إرشادات للتدريب مع معلم مؤهل. الحروف أدناه للتدريب وليست اقتباسات قرآنية. صور المصحف الأصلية كما هي.'),
+  'Source link copied.': ('ماخذ کا لنک کاپی ہو گیا۔', 'Source link copy ho gaya.', 'تم نسخ رابط المصدر.'),
+  'Copy source link': ('ماخذ کا لنک کاپی کریں', 'Source link copy karein', 'نسخ رابط المصدر'),
+  "Quran": ("قرآن", "Quran", "القرآن"),
+  "Listen": ("سنیں", "Sunein", "استماع"),
+  "Prayer": ("نماز", "Namaz", "الصلاة"),
+  "More": ("مزید", "Mazeed", "المزيد"),
+  "Quran Pak 16 Line: Dual Page": ("Quran Pak 16 Line: Dual Page", "Quran Pak 16 Line: Dual Page", "Quran Pak 16 Line: Dual Page"),
+  "Continue reading": ("پڑھنا جاری رکھیں", "Parhna jari rakhein", "متابعة القراءة"),
+  "Choose a Surah to read.": ("پڑھنے کے لیے سورت منتخب کریں۔", "Parhne ke liye Surah chunein.", "اختر سورة للقراءة."),
+  "Choose a Juz or Sipara.": ("جز یا سپارہ منتخب کریں۔", "Juz ya Sipara chunein.", "اختر جزءا."),
+  "Find a Surah by name.": ("نام سے سورت تلاش کریں۔", "Naam se Surah dhoondein.", "ابحث عن سورة باسمها."),
+  "Bookmarks and favourite pages.": ("بک مارکس اور پسندیدہ صفحات۔", "Bookmarks aur pasandeeda safhay.", "العلامات المرجعية والصفحات المفضلة."),
+  "Open a page by its number.": ("صفحہ نمبر لکھ کر کھولیں۔", "Safha number likh kar kholein.", "افتح الصفحة برقمها."),
+  "My reading": ("میرا مطالعہ", "Mera mutalea", "قراءتي"),
+  "Goals, progress, memorisation and backup.": ("اہداف، پیش رفت، حفظ اور بیک اپ۔", "Hadaf, pesh raft, hifz aur backup.", "الأهداف والتقدم والحفظ والنسخ الاحتياطي."),
+  "Study & learning": ("مطالعہ اور سیکھنا", "Mutalea aur seekhna", "الدراسة والتعلم"),
+  "Tajweed, translations and Quran study.": ("تجوید، تراجم اور قرآن کا مطالعہ۔", "Tajweed, tarjume aur Quran ka mutalea.", "التجويد والترجمة ودراسة القرآن."),
+  "Explore Quran words and topics.": ("قرآنی الفاظ اور موضوعات دیکھیں۔", "Qurani alfaaz aur mauzuaat dekhein.", "استكشف كلمات القرآن وموضوعاته."),
+  "Learn the basics at your own pace.": ("اپنی سہولت سے بنیادی باتیں سیکھیں۔", "Apni sahulat se bunyadi batein seekhein.", "تعلم الأساسيات على مهل."),
+  "Translation & notes": ("ترجمہ اور نوٹس", "Tarjuma aur notes", "الترجمة والملاحظات"),
+  "Read the meaning and keep your notes.": ("معنی پڑھیں اور اپنے نوٹس محفوظ کریں۔", "Maana parhein aur notes rakhein.", "اقرأ المعنى ودوّن ملاحظاتك."),
+  "Study assistant": ("مطالعے میں مدد", "Mutaleay mein madad", "مساعد الدراسة"),
+  "Ask a question about your reading.": ("اپنے مطالعے کے بارے میں سوال پوچھیں۔", "Apne mutaleay par sawal poochhein.", "اطرح سؤالا عن قراءتك."),
+  "Return to a page you read before.": ("پہلے پڑھے ہوئے صفحے پر واپس جائیں۔", "Pehle parhay safhay par wapas jayein.", "عد إلى صفحة قرأتها سابقا."),
+  "Downloads": ("ڈاؤن لوڈز", "Downloads", "التنزيلات"),
+  "Quran editions and offline audio.": ("قرآن کے نسخے اور آف لائن آڈیو۔", "Quran ke nuskhe aur offline audio.", "نسخ المصحف والصوت دون اتصال."),
+  "Quran editions": ("قرآن کے نسخے", "Quran ke nuskhe", "نسخ المصحف"),
+  "Download Quran pages for offline reading.": ("آف لائن پڑھنے کے لیے صفحات ڈاؤن لوڈ کریں۔", "Offline parhne ke liye safhay download karein.", "نزّل صفحات القرآن للقراءة دون اتصال."),
+  "Manage downloaded recitations.": ("ڈاؤن لوڈ شدہ تلاوتوں کا انتظام کریں۔", "Download shuda tilawat ka intizam karein.", "إدارة التلاوات المنزّلة."),
+  "Reading summary": ("مطالعے کا خلاصہ", "Mutaleay ka khulasa", "ملخص القراءة"),
+  "Language, reading preferences and accessibility.": ("زبان، پڑھنے کی ترجیحات اور آسان استعمال۔", "Zaban, parhne ki tarjeehat aur asaan istemal.", "اللغة وتفضيلات القراءة وتسهيلات الاستخدام."),
+  "Prayer diary & worship": ("نماز ڈائری اور عبادات", "Namaz diary aur ibadat", "سجل الصلاة والعبادات"),
+  "Prayer diary, Ramadan, Masjid and daily learning.": ("نماز ڈائری، رمضان، مسجد اور روزانہ سیکھنا۔", "Namaz diary, Ramadan, Masjid aur rozana seekhna.", "سجل الصلاة ورمضان والمسجد والتعلم اليومي."),
+  "Recitation is not available right now.": ("اس وقت تلاوت دستیاب نہیں۔", "Is waqt tilawat dastiyab nahin.", "التلاوة غير متاحة حاليا."),
+  "General": ("عمومی", "Aam", "عام"),
+  "Reading": ("پڑھنا", "Parhna", "القراءة"),
+  "Advanced": ("اضافی", "Izafi", "إضافي"),
+  "Quran edition": ("قرآن کا نسخہ", "Quran ka nuskha", "نسخة المصحف"),
+  "Use a light or dark appearance for menus.": ("مینو کے لیے ہلکا یا گہرا انداز منتخب کریں۔", "Menu ka halka ya gehra andaaz chunein.", "اختر المظهر الفاتح أو الداكن للقوائم."),
+  "Choose the number of lines you prefer on each page.": ("ہر صفحے پر اپنی پسند کی تعداد میں سطریں منتخب کریں۔", "Har safhay par pasandeeda satron ki tadaad chunein.", "اختر عدد الأسطر الذي تفضله في الصفحة."),
+  "Give the Quran page more space.": ("قرآن کے صفحے کو زیادہ جگہ دیں۔", "Quran ke safhay ko zyada jagah dein.", "امنح صفحة القرآن مساحة أكبر."),
+  "Show page numbers while reading.": ("پڑھتے وقت صفحہ نمبر دکھائیں۔", "Parhte waqt safha number dikhayein.", "إظهار أرقام الصفحات أثناء القراءة."),
+  "Choose dark or light Quran pages.": ("قرآن کے صفحات ہلکے یا گہرے رنگ میں دیکھیں۔", "Quran ke safhay halke ya gehre rang mein dekhein.", "اختر صفحات القرآن الفاتحة أو الداكنة."),
+  "Adjust the page brightness inside the app.": ("ایپ میں صفحے کی روشنی بدلیں۔", "App mein safhay ki roshni badlein.", "اضبط سطوع الصفحة داخل التطبيق."),
+  "Page brightness": ("صفحے کی روشنی", "Safhay ki roshni", "سطوع الصفحة"),
+  "Optional controls. You can leave these as they are.": ("یہ اختیاری ترتیبات ہیں۔ انہیں ایسے ہی رہنے دے سکتے ہیں۔", "Yeh ikhtiyari settings hain. Inhein aise hi rehne dein.", "إعدادات اختيارية، يمكنك تركها كما هي."),
+  "Hide part of the page while you practise.": ("مشق کے دوران صفحے کا کچھ حصہ چھپائیں۔", "Mashq mein safhay ka kuch hissa chhupayein.", "أخف جزءا من الصفحة أثناء التدريب."),
+  "Hidden area size": ("چھپے ہوئے حصے کا سائز", "Chhupe hissay ka size", "حجم المساحة المخفية"),
+  "Hold the page to see the hidden text.": ("چھپا ہوا متن دیکھنے کے لیے صفحہ دبا کر رکھیں۔", "Chhupa matn dekhne ke liye safha daba kar rakhein.", "اضغط مطولا على الصفحة لرؤية النص المخفي."),
+  "Page colour": ("صفحے کا رنگ", "Safhay ka rang", "لون الصفحة"),
+  "Choose a background tone for Quran pages.": ("قرآن کے صفحات کے لیے پس منظر کا رنگ منتخب کریں۔", "Quran safhon ka pas manzar rang chunein.", "اختر لون خلفية صفحات القرآن."),
+  "Add a soft tint to the page.": ("صفحے پر ہلکا رنگ لگائیں۔", "Safhay par halka rang lagayein.", "أضف لونا خفيفا إلى الصفحة."),
+  "Show a gentle highlight on the page.": ("صفحے پر ہلکی چمک دکھائیں۔", "Safhay par halki chamak dikhayein.", "إظهار إضاءة خفيفة على الصفحة."),
+  "Use less memory": ("کم میموری استعمال کریں", "Kam memory istemal karein", "استخدام ذاكرة أقل"),
+  "Helpful if your device feels slow.": ("اگر ڈیوائس سست ہو تو یہ مددگار ہے۔", "Device sust ho to yeh madadgar hai.", "مفيد إذا كان جهازك بطيئا."),
+  "Repeat & timer": ("دہرائیں اور ٹائمر", "Dohrayein aur timer", "التكرار والمؤقت"),
+  "Progress": ("پیش رفت", "Pesh raft", "التقدم"),
+  "Profiles & backup": ("پروفائلز اور بیک اپ", "Profiles aur backup", "الملفات الشخصية والنسخ الاحتياطي"),
+  "Times": ("اوقات", "Auqat", "المواقيت"),
+  "Azan": ("اذان", "Azan", "الأذان"),
+  "Location & calculation": ("مقام اور حساب کا طریقہ", "Maqam aur hisaab", "الموقع وطريقة الحساب"),
+  "Read the Quran": ("قرآن پڑھیں", "Quran parhein", "اقرأ القرآن"),
+  "Continue from your last page, or choose a Surah to begin.": ("آخری صفحے سے جاری رکھیں یا کوئی سورت منتخب کریں۔", "Aakhri safhay se jari rakhein ya Surah chunein.", "تابع من آخر صفحة أو اختر سورة للبدء."),
+  "Choose your preferred Quran edition": ("اپنی پسند کا نسخہ منتخب کریں", "Pasandeeda nuskha chunein", "اختر نسخة المصحف المفضلة"),
+  "Turn your phone for two pages": ("دو صفحات کے لیے فون افقی کریں", "Do safhon ke liye phone horizontal karein", "أدر هاتفك لعرض صفحتين"),
+  "Save a page to return later": ("بعد میں پڑھنے کے لیے صفحہ محفوظ کریں", "Baad mein parhne ke liye safha save karein", "احفظ صفحة للعودة إليها لاحقا"),
+  "Listen to recitation": ("تلاوت سنیں", "Tilawat sunein", "استمع للتلاوة"),
+  "Choose a Surah and a reciter, then tap play.": ("سورت اور قاری منتخب کرکے چلائیں دبائیں۔", "Surah aur Qari chun kar Play dabayein.", "اختر سورة وقارئا ثم اضغط تشغيل."),
+  "Read and listen at your own pace": ("اپنی سہولت سے پڑھیں اور سنیں", "Apni sahulat se parhein aur sunein", "اقرأ واستمع على مهل"),
+  "Set a sleep timer": ("سلیپ ٹائمر لگائیں", "Sleep timer lagayein", "اضبط مؤقت الإيقاف"),
+  "Download audio before listening offline": ("آف لائن سننے سے پہلے آڈیو ڈاؤن لوڈ کریں", "Offline sunne se pehle audio download karein", "نزّل الصوت قبل الاستماع دون اتصال"),
+  "Everything has its place": ("ہر چیز اپنی جگہ پر", "Har cheez apni jagah par", "كل شيء في مكانه"),
+  "Use the four tabs below to find what you need.": ("اپنی ضرورت کے لیے نیچے چار ٹیب استعمال کریں۔", "Apni zarurat ke liye neeche chaar tabs istemal karein.", "استخدم الأقسام الأربعة أدناه للوصول إلى ما تحتاجه."),
+  "Quran for reading, Listen for recitation": ("پڑھنے کے لیے قرآن، سننے کے لیے سنیں", "Parhne ke liye Quran, sunne ke liye Sunein", "القرآن للقراءة، واستماع للتلاوة"),
+  "Prayer for times and Azan": ("اوقات اور اذان کے لیے نماز", "Auqat aur Azan ke liye Namaz", "الصلاة للمواقيت والأذان"),
+  "More for learning, downloads and settings": ("سیکھنے، ڈاؤن لوڈز اور ترتیبات کے لیے مزید", "Seekhne, downloads aur settings ke liye Mazeed", "المزيد للتعلم والتنزيلات والإعدادات"),
+};
+// Most specific template first: `{0} hifz pages` must win over `{0} pages`,
+// which would otherwise swallow "2 hifz" as its value.
+final _templates = () {
+  final templates = _allTranslations.entries
+      .where((entry) => entry.key.contains('{'))
+      .map((entry) => _TranslationTemplate(entry.key, entry.value))
+      .toList(growable: false);
+  final declared = <_TranslationTemplate, int>{
+    for (var i = 0; i < templates.length; i++) templates[i]: i,
+  };
+  templates.sort((a, b) {
+    final bySpecificity = b.literalLength.compareTo(a.literalLength);
+    return bySpecificity != 0
+        ? bySpecificity
+        : declared[a]!.compareTo(declared[b]!);
+  });
+  return templates;
+}();
 
 const _translations = <String, (String, String)>{
   'Interface language': ('ایپ کی زبان', 'App ki zaban'),
@@ -174,7 +372,7 @@ const _translations = <String, (String, String)>{
   'Reader': ('قاری', 'Reader'),
   'Read': ('پڑھیں', 'Parhain'),
   'Quran Pak': ('قرآن پاک', 'Quran Pak'),
-  'Quran Pak Dual Page Reader': ('قرآن پاک دو صفحات کا ریڈر', 'Quran Pak Dual Page Reader'),
+  'Quran Pak 16 Line: Dual Page': ('Quran Pak 16 Line: Dual Page', 'Quran Pak 16 Line: Dual Page'),
   'YOUR MUSHAF': ('آپ کا مصحف', 'AAP KA MUSHAF'),
   'DUAL PAGE READER': ('دو صفحات کا ریڈر', 'DO SAFHON KA READER'),
   'Read. Reflect. Return.': ('پڑھیں، غور کریں، دوبارہ آئیں۔', 'Parhain. Ghaur karein. Wapas aayen.'),
@@ -470,7 +668,7 @@ const _translations = <String, (String, String)>{
   'Export': ('ایکسپورٹ', 'Export'),
   'Notes export failed: {0}': ('نوٹس ایکسپورٹ نہیں ہوئے: {0}', 'Notes export nahin huay: {0}'),
   'Tap anywhere to focus on reading': ('توجہ سے مطالعے کے لیے کہیں بھی چھوئیں', 'Tawajjoh se mutalae ke liye kahin bhi chhuain'),
-  'Welcome to Quran Pak Dual Page Reader': ('قرآن پاک دو صفحات کے ریڈر میں خوش آمدید', 'Quran Pak Dual Page Reader mein khush aamdeed'),
+  'Welcome to Quran Pak 16 Line: Dual Page': ('Quran Pak 16 Line: Dual Page میں خوش آمدید', 'Welcome to Quran Pak 16 Line: Dual Page'),
   'A quick overview of what you can use in the app.': ('ایپ کی سہولتوں کا مختصر تعارف۔', 'App ki sahulaton ka mukhtasar taaruf.'),
   'Skip': ('آگے بڑھیں', 'Aagay barhain'),
   'Start using the app': ('ایپ شروع کریں', 'App shuru karein'),
@@ -658,7 +856,7 @@ const _translations = <String, (String, String)>{
   'Mushaf Reader summary': ('مصحف ریڈر کا خلاصہ', 'Mushaf Reader ka khulasa'),
   'Mushaf Reader Export': ('مصحف ریڈر ایکسپورٹ', 'Mushaf Reader export'),
   'Mushaf Reader export': ('مصحف ریڈر ایکسپورٹ', 'Mushaf Reader export'),
-  'Quran Reader backup': ('قرآن ریڈر بیک اپ', 'Quran Reader backup'),
+  'Quran Pak 16 Line: Dual Page backup': ('Quran Pak 16 Line: Dual Page بیک اپ', 'Quran Pak 16 Line: Dual Page backup'),
   'Published edition': ('شائع شدہ نسخہ', 'Shaya shuda nuskha'),
   'Admin-published Quran edition': ('منتظم کا شائع کردہ قرآن نسخہ', 'Muntazim ka shaya kardah Quran nuskha'),
   'A Quran edition published by your administrator.': ('آپ کے منتظم کا شائع کردہ قرآن نسخہ۔', 'Aap ke muntazim ka shaya kardah Quran nuskha.'),

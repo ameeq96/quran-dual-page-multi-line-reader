@@ -1,3 +1,4 @@
+import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_searchable_dropdown.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -500,9 +501,9 @@ void main() {
     await tester.pumpAndSettle();
     final dropdown = find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.byType(DropdownButtonFormField<String>));
+        matching: find.byType(ReaderSearchableDropdown<String>));
     expect(
-        tester.widget<DropdownButtonFormField<String>>(dropdown).initialValue,
+        tester.widget<ReaderSearchableDropdown<String>>(dropdown).initialValue,
         'repeat');
     await tester.enterText(find.byType(TextField), 'Updated note');
     await tester.tap(find.text('Save feedback'));

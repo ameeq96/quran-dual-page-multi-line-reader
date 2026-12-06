@@ -1,1 +1,1 @@
-Offline dual-page Quran reader with multi-line editions, search, and audio mode.
+16 line Quran Pak offline, dual page Mushaf, namaz times, Qibla, Hifz & audio

@@ -120,7 +120,7 @@ class QuranPageInsightsDataSource {
         headers: const <String, String>{'Accept': 'application/json'},
       ).timeout(_requestTimeout);
       if (response.statusCode == 200) {
-        return compute(_decodePageInsightsPayload, response.body);
+        return await compute(_decodePageInsightsPayload, response.body);
       }
       throw StateError(
         'Admin dataset "page_insights" request failed with status ${response.statusCode}.',
@@ -129,7 +129,7 @@ class QuranPageInsightsDataSource {
       try {
         final payload =
             await rootBundle.loadString(_bundledPageInsightsAssetPath);
-        return compute(_decodePageInsightsPayload, payload);
+        return await compute(_decodePageInsightsPayload, payload);
       } catch (_) {
         throw StateError(
           'Unable to load page insights from API or local assets.',

@@ -42,6 +42,9 @@ class _UnavailableRecordingStore extends ReaderRecordingStore {
   @override
   Future<void> play(String id) async {}
   @override
+  Future<void> playFrom(String id, Duration position) => Future.error(
+      const ReaderRecordingFailure('Timestamp playback is unavailable on this device.'));
+  @override
   Future<void> compare(String first, String second) async {}
   @override
   void stopPlayback() {}

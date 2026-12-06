@@ -1,27 +1,152 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
+import '../widgets/reader_voice_assistant.dart';
+import '../widgets/reader_searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 import '../../../../core/services/reader_file_export.dart';
 import '../../data/services/quran_study_data_source.dart';
 import '../../domain/models/reader_growth_models.dart';
 import '../../domain/models/reader_settings.dart';
 import '../controllers/quran_reader_controller.dart';
 import '../widgets/app_motion.dart';
-import '../widgets/app_page_header.dart';
 import '../widgets/reader_reminder_settings.dart';
 import '../widgets/reader_local_data_settings.dart';
-import 'quran_study_screen.dart';
+import 'reader_utilities_screen.dart';
+import 'reader_companion_screen.dart';
 
-class QuranGrowthHubScreen extends StatelessWidget {
+class QuranGrowthHubScreen extends StatefulWidget {
   const QuranGrowthHubScreen({
     super.key,
     required this.controller,
     this.onSelectPage,
+    this.initialTab = 0,
   });
 
   final QuranReaderController controller;
   final Future<void> Function(int pageNumber)? onSelectPage;
+  final int initialTab;
+  @override
+  State<QuranGrowthHubScreen> createState() => _QuranGrowthHubScreenState();
+}
+
+class _QuranGrowthHubScreenState extends State<QuranGrowthHubScreen> with SingleTickerProviderStateMixin {
+  QuranReaderController get controller => widget.controller;
+  Future<void> Function(int pageNumber)? get onSelectPage => widget.onSelectPage;
+  late int _section = widget.initialTab.clamp(0, 4);
+  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: _section);
+  @override
+  void dispose() { _tabs.dispose(); super.dispose(); }
+
+
+  int _revisionSurah = 1;
+  int _revisionDays = 7;
+  bool _savingRevision = false;
+
+  Future<void> _saveSurahRevision(int chapter, int days) async {
+    if (_savingRevision) return;
+    setState(() => _savingRevision = true);
+    try {
+      await controller.scheduleSurahRevision(chapter, days);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context, 'Unable to save revision schedule.'))));
+      }
+    } finally {
+      if (mounted) setState(() => _savingRevision = false);
+    }
+  }
+
+  Widget _readingTimeCard(BuildContext context) {
+    final time = controller.readingTime;
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final seconds = (time[today] ?? 0) ~/ 1000;
+    final dates = time.keys.toList()..sort((a, b) => b.compareTo(a));
+    return Padding(padding: const EdgeInsets.only(bottom: 16), child: _HubCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr(context, 'Reading time'), style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(tr(context, 'Today: {minutes} min {seconds} sec',
+          args: {'minutes': seconds ~/ 60, 'seconds': seconds % 60}),
+          style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(tr(context, 'Time with the Quran reader open. Pauses when you leave the reader or background the app.')),
+        for (final date in dates.where((date) => date != today).take(6))
+          ListTile(contentPadding: EdgeInsets.zero,
+            title: Text(MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(date))),
+            trailing: Text(tr(context, '{minutes} min', args: {'minutes': time[date]! ~/ 60000}))),
+      ]),
+    ));
+  }
+
+  Widget _surahRevisionCard(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16), child: _HubCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr(context, 'Surah revision schedule'), style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(tr(context, 'Choose a memorized Surah and how often you want to revise it.')),
+        const SizedBox(height: 16),
+        ReaderSearchableDropdown<int>(
+          initialValue: controller.surahEntries.any((entry) => entry.id == _revisionSurah) ? _revisionSurah : null,
+          decoration: InputDecoration(labelText: tr(context, 'Surah')),
+          items: [for (final chapter in controller.surahEntries)
+            DropdownMenuItem(value: chapter.id, child: Text(
+              '${chapter.id}. ${ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic)}',
+              maxLines: 1, overflow: TextOverflow.ellipsis))],
+          onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.on_changed', _savingRevision ? null : (value) {
+            if (value != null) setState(() => _revisionSurah = value);
+          }),
+        ),
+        const SizedBox(height: 12),
+        ReaderSearchableDropdown<int>(initialValue: _revisionDays,
+          decoration: InputDecoration(labelText: tr(context, 'Repeat revision')),
+          items: [for (final days in ReaderSurahRevision.intervals)
+            DropdownMenuItem(value: days,
+              child: Text(tr(context, 'Every {days} days', args: {'days': days})))],
+          onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.on_changed_2', _savingRevision ? null : (value) {
+            if (value != null) setState(() => _revisionDays = value);
+          }),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.surah_entries', _savingRevision || controller.surahEntries.isEmpty
+            ? null : () => _saveSurahRevision(_revisionSurah, _revisionDays)),
+          icon: const Icon(Icons.event_repeat_outlined),
+          label: Text(tr(context, 'Schedule revision'))),
+        const SizedBox(height: 12),
+        if (controller.surahRevisions.isEmpty)
+          Text(tr(context, 'No Surah revision scheduled yet.')),
+        for (final entry in controller.surahRevisions) ...[
+          const Divider(),
+          ListTile(contentPadding: EdgeInsets.zero,
+            leading: Icon(entry.isDue(DateTime.now()) ? Icons.event_available : Icons.event_outlined),
+            title: Text(controller.surahEntries.where((chapter) => chapter.id == entry.chapterId)
+              .map((chapter) => ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic))
+              .firstOrNull ?? '${entry.chapterId}'),
+            subtitle: Text(entry.isDue(DateTime.now()) ? tr(context, 'Due for revision')
+              : tr(context, 'Next revision: {date}', args: {'date': MaterialLocalizations.of(context).formatMediumDate(entry.dueDate)})),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.surah_entries_2', _savingRevision ? null : () async {
+              try {
+                final surah = controller.surahEntries.firstWhere((chapter) => chapter.id == entry.chapterId);
+                await controller.jumpToSurah(surah);
+                if (context.mounted) await _openPage(context, controller.currentPageNumber);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(tr(context, 'Unable to open revision.'))));
+                }
+              }
+            }),
+          ),
+          Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(
+            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.save_surah_revision', _savingRevision ? null : () => _saveSurahRevision(entry.chapterId, entry.intervalDays)),
+            icon: const Icon(Icons.done_rounded), label: Text(tr(context, 'Mark revised')))),
+        ],
+      ]),
+    ));
 
   Future<void> _openPage(BuildContext context, int pageNumber) async {
     if (onSelectPage != null) {
@@ -68,7 +193,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
         fileName: 'quran_dual_page_backup.json',
         contents: controller.buildStateBackupJson(),
         mimeType: 'application/json',
-        subject: tr(context, 'Quran Reader backup'),
+        subject: tr(context, 'Quran Pak 16 Line: Dual Page backup'),
         text: tr(context, 'Bookmarks, notes, reading plans and hifz tracking.'),
       );
     } catch (error) {
@@ -84,13 +209,36 @@ class QuranGrowthHubScreen extends StatelessWidget {
       await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setState) => AlertDialog(
         title: Text(tr(context, 'Restore reader backup')),
         content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr(context, 'Paste your exported backup JSON. Restoring replaces your reader data. Export a backup first if you want to keep the current data.')),
+          Text(tr(context, 'Choose a saved backup file. Restoring replaces this profile’s reading data.')),
           const SizedBox(height: 16),
-          TextField(controller: input, minLines: 5, maxLines: 10, enabled: !busy, decoration: InputDecoration(labelText: tr(context, 'Backup JSON'), alignLabelWithHint: true, errorText: error == null ? null : tr(context, error!))),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.file_open_outlined),
+            label: Text(tr(context, 'Choose backup file')),
+            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed', busy ? null : () async {
+              setState(() { busy = true; error = null; });
+              try {
+                final contents = await importReaderFile();
+                if (dialogContext.mounted && contents != null) input.text = contents;
+              } catch (_) {
+                if (dialogContext.mounted) setState(() => error = 'Unable to read backup (maximum 4 MB).');
+              } finally {
+                if (dialogContext.mounted) setState(() => busy = false);
+              }
+            }),
+          ),
+          if (input.text.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Text(tr(context, 'Backup ready to restore.'))),
+          ExpansionTile(title: Text(tr(context, 'Paste backup text instead')), children: [
+            TextField(controller: input, minLines: 3, maxLines: 6, enabled: !busy,
+              onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.on_changed_3', (_) => setState(() {})),
+              decoration: InputDecoration(labelText: tr(context, 'Backup text'))),
+          ]),
+          if (error != null) Text(tr(context, error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ]))),
         actions: [
-          TextButton(onPressed: busy ? null : () => Navigator.of(dialogContext).pop(), child: Text(tr(context, 'Cancel'))),
-          FilledButton(onPressed: busy ? null : () async {
+          TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_2', busy ? null : () => Navigator.of(dialogContext).pop()), child: Text(tr(context, 'Cancel'))),
+          FilledButton(onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.restore_state_backup_json', busy || input.text.trim().isEmpty ? null : () async {
             setState(() { busy = true; error = null; });
             try {
               await controller.restoreStateBackupJson(input.text);
@@ -99,7 +247,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
             } catch (failure) {
               if (dialogContext.mounted) setState(() { busy = false; error = failure.toString().replaceFirst('FormatException: ', ''); });
             }
-          }, child: Text(tr(context, busy ? 'Restoring…' : 'Restore backup'))),
+          }), child: Text(tr(context, busy ? 'Restoring…' : 'Restore backup'))),
         ],
       )));
     } finally { input.dispose(); }
@@ -107,7 +255,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
+    return ReaderAnalyticsScreen(name: 'quran_growth_hub', child: AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
         controller.settingsListenable,
         controller.aiSettingsListenable,
@@ -148,43 +296,47 @@ class QuranGrowthHubScreen extends StatelessWidget {
           data: themeData,
           child: Scaffold(
             backgroundColor: themeData.scaffoldBackgroundColor,
-            // Zero-height bar: keeps the status bar styling and top inset
-            // while the hero header in the body carries title and actions.
-            appBar: AppBar(toolbarHeight: 0, automaticallyImplyLeading: false),
+            appBar: AppBar(title: Text(tr(context, 'My reading')),
+              actions: const [ReaderVoiceControlButton()],
+              bottom: TabBar(controller: _tabs, isScrollable: true,
+                onTap: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.on_tap', (index) => setState(() => _section = index)),
+                tabs: [for (final label in ['Progress', 'Reading plan', 'Hifz', 'Reminders', 'Profiles & backup']) Tab(text: tr(context, label))])),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 940),
                 child: ListView(
+              key: PageStorageKey('reading-section-$_section'),
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
               children: [
-                AppPageHeader(
-                  eyebrow: tr(context, 'YOUR READING JOURNEY'),
-                  title: tr(context, 'Plans & Hifz'),
-                  icon: Icons.insights_outlined,
-                  compact: true,
-                  onBack: AppPageHeader.popAction(context),
-                  actions: [IconButton(tooltip: tr(context, 'Profiles & restore history'), icon: const Icon(Icons.people_outline),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
-                  appBar: AppBar(title: Text(tr(context, 'Profiles & restore history'))),
-                  body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20), child: ReaderLocalDataSettings(controller: controller)))))))),
-                IconButton(tooltip: tr(context, 'Word study & collections'), icon: const Icon(Icons.auto_stories_outlined),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const QuranStudyScreen())))],
-                ),
-                const SizedBox(height: 16),
-                AppStagger(index: 0, child: _HubCard(
+                if (_section == 0) Card(child: ListTile(
+                  leading: const Icon(Icons.travel_explore),
+                  title: Text(tr(context, 'Reading companion')),
+                  subtitle: Text(tr(context, 'Safar, Hifz, collections & family challenges')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_tap_2', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ReaderCompanionScreen(controller: controller)))))),
+                if (_section == 0) _readingTimeCard(context),
+                if (_section == 0) Card(child: ListTile(
+                  minVerticalPadding: 16,
+                  leading: const Icon(Icons.auto_stories_outlined),
+                  title: Text(tr(context, 'History, Tajweed & audio downloads')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.open_page', () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => ReaderUtilitiesScreen(controller: controller,
+                      onOpenPage: (page) => _openPage(context, page))))),
+                )),
+                if (_section == 0) AppStagger(index: 0, child: _HubCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        tr(context, 'A steady practice.'),
+                        tr(context, 'Your progress'),
                         style: themeData.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        tr(context, 'Set a comfortable pace, strengthen your memorization, and keep your reading close.'),
+                        tr(context, 'See your reading progress and choose a daily goal.'),
                         style: themeData.textTheme.bodyMedium?.copyWith(
                           color: themeData.colorScheme.onSurfaceVariant,
                         ),
@@ -201,16 +353,14 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           _Pill(
                             icon: Icons.flag_circle_outlined,
                             label:
-                                tr(context, '{plan} · {pages}/day', args: {'plan': tr(context, plan.preset.label), 'pages': planPagesPerDay}),
+                                tr(context, '{plan} · {pages}/day', args: {'plan': tr(context, plan.finishDate != null ? 'By date' : plan.preset.label), 'pages': planPagesPerDay}),
                           ),
                           _Pill(
                             icon: Icons.school_outlined,
                             label:
-                                tr(context, '${controller.hifzReviewEntries.length} hifz pages'),
-                          ),
-                          _Pill(
-                            icon: Icons.sync_outlined,
-                            label: experience.syncMode.label,
+                                ReaderMessages.of(context).hifzPages(
+                                  controller.hifzReviewEntries.length,
+                                ),
                           ),
                         ],
                       ),
@@ -218,7 +368,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                   ),
                 )),
                 const SizedBox(height: 18),
-                AppStagger(index: 1, child: _HubCard(
+                if (_section == 1) AppStagger(index: 1, child: _HubCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -243,17 +393,44 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           return ChoiceChip(
                             label: Text(tr(context, preset.label)),
                             selected: plan.preset == preset,
-                            onSelected: (_) {
+                            onSelected: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_reading_plan_preset', (_) {
                               controller.setReadingPlanPreset(preset);
-                            },
+                            }),
                           );
                         }).toList(growable: false),
                       ),
                       const SizedBox(height: 12),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.event_outlined),
+                          label: Text(plan.finishDate == null ? tr(context, 'Choose a Khatam date') : tr(context, 'Finish by {date}', args: {'date': MaterialLocalizations.of(context).formatMediumDate(plan.finishDate!)})),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.set_reading_plan_deadline', () async {
+                            final now = DateUtils.dateOnly(DateTime.now());
+                            final last = now.add(const Duration(days: 365));
+                            final saved = plan.finishDate;
+                            final selected = await showDatePicker(context: context,
+                              initialDate: saved != null && !saved.isBefore(now) && !saved.isAfter(last) ? saved : now.add(const Duration(days: 29)),
+                              firstDate: now, lastDate: last);
+                            if (selected == null || !context.mounted) return;
+                            try { await controller.setReadingPlanDeadline(selected); }
+                            catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Unable to update reading plan.')))); }
+                          })),
+                        if (plan.finishDate != null) TextButton(
+                          onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.set_reading_plan_deadline_2', () async {
+                            try { await controller.setReadingPlanDeadline(null); }
+                            catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Unable to update reading plan.')))); }
+                          }), child: Text(tr(context, 'Clear date'))),
+                      ]),
+                      if (plan.finishDate != null && (plan.daysUntilFinish() ?? 0) > 0)
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(tr(context, 'The daily portion adjusts to your remaining pages and days, including missed days.'))),
+                      if ((plan.daysUntilFinish() ?? 1) <= 0) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(tr(context, 'Your target date has passed. Choose a new date.'), style: TextStyle(color: themeData.colorScheme.error))),
+                      const SizedBox(height: 12),
                       _MetricGrid(
                         metrics: [
                           _MetricItem(
-                              label: tr(context, 'Target'), value: tr(context, plan.preset.label)),
+                              label: tr(context, 'Target'), value: tr(context, plan.finishDate != null ? 'By date' : plan.preset.label)),
                           _MetricItem(label: tr(context, 'Days'), value: '$targetDays'),
                           _MetricItem(
                               label: tr(context, 'Pages/day'), value: '$planPagesPerDay'),
@@ -263,7 +440,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (plan.preset == ReadingGoalPreset.custom) ...[
+                      if (plan.preset == ReadingGoalPreset.custom && plan.finishDate == null) ...[
                         const SizedBox(height: 14),
                         Text(
                           tr(context, 'Custom target days'),
@@ -276,12 +453,14 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           min: 1,
                           max: 365,
                           divisions: 364,
-                          label: tr(context, '${plan.targetDays.round()} days'),
-                          onChanged: (value) {
+                          label: ReaderMessages.of(context).days(
+                            plan.targetDays.round(),
+                          ),
+                          onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_custom_reading_plan', (value) {
                             controller.setCustomReadingPlan(
                               targetDays: value.round(),
                             );
-                          },
+                          }),
                         ),
                         Text(
                           tr(context, 'Custom pages per day'),
@@ -294,19 +473,25 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           min: 1,
                           max: 40,
                           divisions: 39,
-                          label: tr(context, '${plan.customPagesPerDay.round()} pages'),
-                          onChanged: (value) {
+                          label: ReaderMessages.of(context).pages(
+                            plan.customPagesPerDay.round(),
+                          ),
+                          onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_custom_reading_plan_2', (value) {
                             controller.setCustomReadingPlan(
                               pagesPerDay: value.round(),
                             );
-                          },
+                          }),
                         ),
                       ],
                     ],
                   ),
                 )),
                 const SizedBox(height: 18),
-                AppStagger(index: 2, child: _HubCard(
+                if (_section == 2) OutlinedButton.icon(
+                  onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_3', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ReaderCompanionScreen(controller: controller, initialTab: 1)))),
+                  icon: const Icon(Icons.grid_view_outlined), label: Text(tr(context, 'Hifz progress map'))),
+                if (_section == 2) _surahRevisionCard(context),
+                if (_section == 2) AppStagger(index: 2, child: _HubCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -335,7 +520,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                       action(OutlinedButton.icon(
-                        onPressed: () => showModalBottomSheet<void>(
+                        onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_4', () => showModalBottomSheet<void>(
                           context: context,
                           isScrollControlled: true,
                           useSafeArea: true,
@@ -346,7 +531,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                               child: _RandomHifzSession(),
                             ),
                           ),
-                        ),
+                        )),
                         icon: const Icon(Icons.quiz_outlined),
                         label: Text(_hifzText(context, 'Random Hifz test', 'حفظ کا اتفاقی امتحان', 'اختبار حفظ عشوائي')),
                       )),
@@ -356,35 +541,35 @@ class QuranGrowthHubScreen extends StatelessWidget {
                         runSpacing: 8,
                         children: [
                           action(FilledButton.tonal(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.mark_current_page_for_hifz', () {
                               controller.markCurrentPageForHifz(
                                 HifzPageStrength.weak,
                               );
-                            },
+                            }),
                             child: Text(tr(context, 'Mark current as weak')),
                           )),
                           action(FilledButton.tonal(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.mark_current_page_for_hifz_2', () {
                               controller.markCurrentPageForHifz(
                                 HifzPageStrength.steady,
                               );
-                            },
+                            }),
                             child: Text(tr(context, 'Mark current as steady')),
                           )),
                           action(FilledButton.tonal(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.mark_current_page_for_hifz_3', () {
                               controller.markCurrentPageForHifz(
                                 HifzPageStrength.strong,
                               );
-                            },
+                            }),
                             child: Text(tr(context, 'Mark current as strong')),
                           )),
                           action(OutlinedButton(
-                            onPressed: () {
+                            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.clear_hifz_review_entry', () {
                               controller.clearHifzReviewEntry(
                                 controller.currentPageNumber,
                               );
-                            },
+                            }),
                             child: Text(tr(context, 'Clear current')),
                           )),
                         ],
@@ -457,7 +642,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                                   style: TextStyle(color: color),
                                 ),
                                 trailing: const Icon(Icons.chevron_right_rounded),
-                                onTap: () => _openRevision(context, entry),
+                                onTap: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.open_revision', () => _openRevision(context, entry)),
                               );
                             },
                           ),
@@ -466,47 +651,42 @@ class QuranGrowthHubScreen extends StatelessWidget {
                   ),
                 )),
                 const SizedBox(height: 18),
-                _HubCard(child: ReaderReminderSettings(baseUrl: controller.adminSyncBaseUrl)),
+                if (_section == 3) _HubCard(child: ReaderReminderSettings(baseUrl: controller.adminSyncBaseUrl)),
                 const SizedBox(height: 18),
-                _HubCard(
+                if (_section == 4) _HubCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        tr(context, 'Accessibility & sync'),
+                        tr(context, 'Profiles & backup'),
                         style: themeData.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        value: experience.largerTextMode,
-                        onChanged: controller.setLargerTextMode,
-                        title: Text(tr(context, 'Larger text mode')),
-                        subtitle:
-                            Text(tr(context, 'Increase app text size slightly.')),
+                      ListTile(contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.people_outline),
+                        title: Text(tr(context, 'Family profiles')),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_tap_3', () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => Scaffold(
+                          appBar: AppBar(title: Text(tr(context, 'Family profiles')), actions: const [ReaderVoiceControlButton()]),
+                          body: SingleChildScrollView(padding: const EdgeInsets.all(20),
+                            child: ReaderLocalDataSettings(controller: controller))))))),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.share_backup', () {
+                          _shareBackup(context);
+                        }),
+                        icon: const Icon(Icons.upload_file_outlined),
+                        label: Text(tr(context, 'Save backup')),
                       ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        value: experience.highContrastMode,
-                        onChanged: controller.setHighContrastMode,
-                        title: Text(tr(context, 'High contrast mode')),
-                        subtitle: Text(
-                            tr(context, 'Stronger borders and clearer contrast.')),
-                      ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        value: experience.reducedMotion,
-                        onChanged: controller.setReducedMotion,
-                        title: Text(tr(context, 'Reduced motion')),
-                        subtitle: Text(
-                            tr(context, 'Prepare the app for lighter transitions.')),
-                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_5', () => _restoreBackup(context)), icon: const Icon(Icons.restore_rounded), label: Text(tr(context, 'Restore backup'))),
+                      ExpansionTile(key: const PageStorageKey('reading-more-preferences'), title: Text(tr(context, 'More preferences')), children: [
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
                         value: experience.tajweedMode,
-                        onChanged: controller.setTajweedMode,
+                        onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_tajweed_mode', controller.setTajweedMode),
                         title: Text(tr(context, 'Tajweed mode')),
                         subtitle: Text(
                             tr(context, 'Keep tajweed-ready reading mode enabled.')),
@@ -514,7 +694,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
                         value: experience.recitationSyncEnabled,
-                        onChanged: controller.setRecitationSyncEnabled,
+                        onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_recitation_sync_enabled', controller.setRecitationSyncEnabled),
                         title: Text(tr(context, 'Recitation sync')),
                         subtitle: Text(
                             tr(context, 'Follow timed ayahs during recitation when timing data is available.')),
@@ -527,9 +707,9 @@ class QuranGrowthHubScreen extends StatelessWidget {
                           return ChoiceChip(
                             label: Text(tr(context, mode.label)),
                             selected: experience.syncMode == mode,
-                            onSelected: (_) {
+                            onSelected: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.set_sync_mode', (_) {
                               controller.setSyncMode(mode);
-                            },
+                            }),
                           );
                         }).toList(growable: false),
                       ),
@@ -548,19 +728,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      ExpansionTile(tilePadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.people_outline), title: Text(tr(context, 'Profiles & restore history')),
-                        children: [ReaderLocalDataSettings(controller: controller), const SizedBox(height: 20)]),
-                      const SizedBox(height: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: () {
-                          _shareBackup(context);
-                        },
-                        icon: const Icon(Icons.upload_file_outlined),
-                        label: Text(tr(context, 'Export backup JSON')),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(onPressed: () => _restoreBackup(context), icon: const Icon(Icons.restore_rounded), label: Text(tr(context, 'Restore backup JSON'))),
+                      ]),
                     ],
                   ),
                 ),
@@ -571,7 +739,7 @@ class QuranGrowthHubScreen extends StatelessWidget {
           ),
         );
       },
-    );
+    ));
   }
 }
 
@@ -683,12 +851,15 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
           child: SelectableText(
             verse.arabic,
             textDirection: TextDirection.rtl,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(height: 1.9),
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              height: 1.9,
+              fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+            ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_6', () => Navigator.of(context).pop()),
             child: Text(_hifzText(context, 'Close', 'بند کریں', 'إغلاق')),
           ),
         ],
@@ -720,7 +891,7 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                 )),
                 IconButton(
                   tooltip: _t('Close', 'بند کریں', 'إغلاق'),
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_7', () => Navigator.of(context).pop()),
                   icon: const Icon(Icons.close),
                 ),
               ],
@@ -754,7 +925,7 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                   )),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    onPressed: _load,
+                    onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_8', _load),
                     icon: const Icon(Icons.refresh),
                     label: Text(_t('Try again', 'دوبارہ کوشش کریں', 'حاول مجددًا')),
                   ),
@@ -766,29 +937,29 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                       ChoiceChip(
                         label: Text(_t('Surah', 'سورت', 'سورة')),
                         selected: !_useJuz,
-                        onSelected: (selected) {
+                        onSelected: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.clear_session', (selected) {
                           if (!selected) return;
                           setState(() {
                             _useJuz = false;
                             _clearSession();
                           });
-                        },
+                        }),
                       ),
                       ChoiceChip(
                         label: Text(_t('Juz', 'پارہ', 'جزء')),
                         selected: _useJuz,
-                        onSelected: (selected) {
+                        onSelected: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.clear_session_2', (selected) {
                           if (!selected) return;
                           setState(() {
                             _useJuz = true;
                             _clearSession();
                           });
-                        },
+                        }),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
+                  ReaderSearchableDropdown<int>(
                     key: ValueKey('$_useJuz:$_chapter:$_juz'),
                     initialValue: _useJuz ? _juz : _chapter,
                     isExpanded: true,
@@ -809,13 +980,13 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       )),
-                    onChanged: (value) {
+                    onChanged: ReaderAnalyticsService.instance.change('quran_growth_hub_screen.clear_session_3', (value) {
                       if (value == null || value == (_useJuz ? _juz : _chapter)) return;
                       setState(() {
                         if (_useJuz) { _juz = value; } else { _chapter = value; }
                         _clearSession();
                       });
-                    },
+                    }),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -823,22 +994,22 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: _total == 0 || _finished ? _start : null,
+                        onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_9', _total == 0 || _finished ? _start : null),
                         icon: const Icon(Icons.shuffle),
                         label: Text(_t('Start test', 'امتحان شروع کریں', 'ابدأ الاختبار')),
                       ),
                       if (_total > 0)
                         OutlinedButton(
-                          onPressed: () => setState(_clearSession),
+                          onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_10', () => setState(_clearSession)),
                           child: Text(_t('Reset session', 'نشست دوبارہ شروع کریں', 'إعادة ضبط الجلسة')),
                         ),
                       if (_reference != null && !_finished)
                         TextButton(
-                          onPressed: () => setState(() {
+                          onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_11', () => setState(() {
                             _reference = null;
                             _finished = true;
                             _remaining.clear();
-                          }),
+                          })),
                           child: Text(_t('Finish session', 'نشست ختم کریں', 'إنهاء الجلسة')),
                         ),
                     ],
@@ -882,20 +1053,26 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                           Text(
                             '$clue …',
                             textDirection: TextDirection.rtl,
-                            style: theme.textTheme.headlineSmall?.copyWith(height: 1.9),
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              height: 1.9,
+                              fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+                            ),
                           ),
                         ],
                         const SizedBox(height: 16),
                         if (!_revealed)
                           FilledButton.tonal(
-                            onPressed: () => setState(() { _revealed = true; }),
+                            onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_12', () => setState(() { _revealed = true; })),
                             child: Text(_t('Reveal answer', 'جواب ظاہر کریں', 'إظهار الإجابة')),
                           )
                         else ...[
                           SelectableText(
                             verse.arabic,
                             textDirection: TextDirection.rtl,
-                            style: theme.textTheme.headlineSmall?.copyWith(height: 1.9),
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              height: 1.9,
+                              fontFamilyFallback: AppTheme.sourceArabicFontFallback,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Wrap(
@@ -903,12 +1080,12 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                             runSpacing: 8,
                             children: [
                               FilledButton.tonalIcon(
-                                onPressed: _marked ? null : () => _mark(true),
+                                onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_13', _marked ? null : () => _mark(true)),
                                 icon: const Icon(Icons.check),
                                 label: Text(_t('I remembered', 'مجھے یاد تھا', 'حفظتها')),
                               ),
                               OutlinedButton.icon(
-                                onPressed: _marked ? null : () => _mark(false),
+                                onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_14', _marked ? null : () => _mark(false)),
                                 icon: const Icon(Icons.replay),
                                 label: Text(_t('Needs review', 'دہرائی درکار', 'بحاجة إلى مراجعة')),
                               ),
@@ -917,9 +1094,9 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                           if (_marked) ...[
                             const SizedBox(height: 12),
                             FilledButton.icon(
-                              onPressed: () => setState(() {
+                              onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.next_question', () => setState(() {
                                 if (_marked) _nextQuestion();
-                              }),
+                              })),
                               icon: const Icon(Icons.navigate_next),
                               label: Text(_remaining.isEmpty
                                   ? _t('Show results', 'نتائج دیکھیں', 'عرض النتائج')
@@ -951,7 +1128,7 @@ class _RandomHifzSessionState extends State<_RandomHifzSession> {
                       children: _needsReview.map((reference) => ActionChip(
                         label: Text(reference, textDirection: TextDirection.ltr),
                         tooltip: _t('Show answer', 'جواب دیکھیں', 'عرض الإجابة'),
-                        onPressed: () => _review(reference),
+                        onPressed: ReaderAnalyticsService.instance.action('quran_growth_hub_screen.on_pressed_15', () => _review(reference)),
                       )).toList(growable: false),
                     ),
                   ],
@@ -982,9 +1159,12 @@ class _HubCard extends StatelessWidget {
         boxShadow: AppDecor.of(context).cardShadow,
         border: Border.all(color: theme.dividerColor),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: child,
+        ),
       ),
     );
   }

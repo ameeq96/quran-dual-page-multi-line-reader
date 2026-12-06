@@ -142,7 +142,7 @@ class _BootstrapSplashState extends State<BootstrapSplash>
                                   ),
                                   SizedBox(height: short ? 8 : 20),
                                   Text(
-                                    tr(context, 'Quran Pak'),
+                                    tr(context, 'Quran Pak 16 Line: Dual Page'),
                                     textAlign: TextAlign.center,
                                     style:
                                         (short
@@ -152,7 +152,7 @@ class _BootstrapSplashState extends State<BootstrapSplash>
                                               color:
                                                   theme.colorScheme.onSurface,
                                               fontWeight: FontWeight.w500,
-                                              letterSpacing: -0.8,
+                                              letterSpacing: AppTheme.scriptLetterSpacing(-0.8),
                                             ),
                                   ),
                                   const SizedBox(height: 7),
@@ -173,7 +173,7 @@ class _BootstrapSplashState extends State<BootstrapSplash>
                                                 color:
                                                     theme.colorScheme.secondary,
                                                 fontWeight: FontWeight.w600,
-                                                letterSpacing: 2.5,
+                                                letterSpacing: AppTheme.scriptLetterSpacing(2.5),
                                                 fontSize: 10,
                                               ),
                                         ),
@@ -230,7 +230,7 @@ class _BootstrapSplashState extends State<BootstrapSplash>
                                             color: theme
                                                 .colorScheme
                                                 .onSurfaceVariant,
-                                            letterSpacing: 0.6,
+                                            letterSpacing: AppTheme.scriptLetterSpacing(0.6),
                                           ),
                                     ),
                                   ],

@@ -1,0 +1,490 @@
+{
+ "web/about/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "202ecfc4d62ff16c4e738dd00925eef29802a2d340370820dc458c74665ab505"
+ },
+ "web/contact/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "9a9f42ee4e1b467b2d2b092aa19ce11a7bd0feeed87b04b90836bd4d629b1778"
+ },
+ "web/content-sources/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "f69ac79a21a9f8606b23978ff44f6ee8298d02b8bbb5d5b47d0b83957856c9ec"
+ },
+ "web/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "e14d488fe298a52ba264e2ca603a1b26c641dcf474239a78ba8386ac3c5fd52f"
+ },
+ "web/privacy-policy/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "d950016f82165a9ab7a9869590d098a5c13a825b381ca910579ac462eda65f98"
+ },
+ "web/reader-guide/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0a23f66f4e2ff9735839de8d1f1d6d348328504ac2d7e93fc21ed2bda73510f8"
+ },
+ "web/surah/abasa/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0badfd1fa723c8638981a2854947802ee8de5832884e7e3e368160fb98a168b1"
+ },
+ "web/surah/ad-duhaa/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "a2347843a362fbe5fc6fd74fa4b27908669425e528d91162421a821908a357a1"
+ },
+ "web/surah/ad-dukhan/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "4c66fbc11c505bbbb5259cda6caee39a78b60682a5b9429eb8a510e8453f7d3a"
+ },
+ "web/surah/adh-dhariyat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "fbeab3132fc12b542735395e491cff58a8d0375eab7ee7247ff28584cb1fe355"
+ },
+ "web/surah/al-adiyat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6584f426ae5f4ec038f023ff6ba4a1466241c151c7a5dd3a657c2b7040b82f74"
+ },
+ "web/surah/al-ahqaf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6b85d28b546258d0e593af4995f5a63616b2aa72678a6f61cd4e26de2622b087"
+ },
+ "web/surah/al-ahzab/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b65c6b8dea1cc901f4bd89dc8fd5c09d9f6da9ed1f01cdef53ee85fcfd4270ac"
+ },
+ "web/surah/al-ala/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0ff8f3a48caf2631969106200a16f420bd85f303651392634f7064a23c8e3acf"
+ },
+ "web/surah/al-alaq/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "15f3adbadb47d6cd5faea39b079b4912240950c81e107ffeaa078c78bf948efb"
+ },
+ "web/surah/al-anam/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6995b0ffc9fa011161047ee149a275b2ae44e4796ef4e4a27abe2b8788811b6c"
+ },
+ "web/surah/al-anbya/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "17f87ef1f430a3d112038daaf4bf1d9c58d23f2d56508aa2e6cf182383750134"
+ },
+ "web/surah/al-anfal/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "7fd3824f78a35e247f657750b98e588348fffdd0663823a13d4aba4f097e0237"
+ },
+ "web/surah/al-ankabut/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "03dac793c1ed3a88e1d539de94e52af15f9cbe93603209015c89b3b41a84bb60"
+ },
+ "web/surah/al-araf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "1e3b4f234f2dec7df4f0707eab67527e4ba8c8928fdd337639d82acd1b647161"
+ },
+ "web/surah/al-asr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "7c18eedad574d37777f1ace800583bd527a063f533c63834b112ec4256d0e84b"
+ },
+ "web/surah/al-balad/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "fafbfee384e1d9c5fb9390ea262b8377aca563090003d1279038902b52ff6f53"
+ },
+ "web/surah/al-baqarah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "113f6d4ee7f94fe46d281f90e73576fcbdb1f09468562e75244501671ea5dbfd"
+ },
+ "web/surah/al-bayyinah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "718b5b09557be0b68f693e61248ae53685974fcec9ef7704a2916652537c3bfa"
+ },
+ "web/surah/al-buruj/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "3bbe58f5391da4d2acaad2c5922ca30701a0d72e34986d104c1b21b51c38ac10"
+ },
+ "web/surah/al-fajr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "3c29ddcf0799360304251f7346e12328d9601b10d4bd7dc75d70dacfa2f8fc06"
+ },
+ "web/surah/al-falaq/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "9f3576ef846689c3589a6d1f5e6c847ac62d259348e8308215f7943a1e0011a3"
+ },
+ "web/surah/al-fath/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b942f0826867ce77490f4a310d60bf91603dbc4a2957d1b9749c441fbe1401b3"
+ },
+ "web/surah/al-fatihah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "e32aa37192789e6766296738f439034e62827e044970e2f533ba3b9432e2cde7"
+ },
+ "web/surah/al-fil/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "65dcde776f7c81f8286d1ab4da746c5281068d8c09e0733ac54c736375e1b8c6"
+ },
+ "web/surah/al-furqan/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "704c84c70b2020a4ab387352f6217ec1b64d008637f539bafb91e835b1e468da"
+ },
+ "web/surah/al-ghashiyah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "5257ea40dc4d2f46fc78867d0b9f12c78f4c7c05a71333e19fd525d1086a8091"
+ },
+ "web/surah/al-hadid/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "5a72a87b70a82ce674c3c6bcfc868d7d81736327ba36da12cf89746cf552dc5a"
+ },
+ "web/surah/al-hajj/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "bdbd4f35c0517c658cbc3084e10f0f34b5e0594cd9154ed993276b2a9f7cbba0"
+ },
+ "web/surah/al-haqqah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6c1a30a1f568280cdbc4159bb491f21fc55568563a23f7bb9e9adc3c61f48ca5"
+ },
+ "web/surah/al-hashr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "09be46b2b5040505492dae4ff148a6ffd6a530c25e33c33c6b9b103c5d9a4f0b"
+ },
+ "web/surah/al-hijr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "7f73ae4f9561de0b9c74c0e307968338f6ba9bf2a24927131532b42792ed007a"
+ },
+ "web/surah/al-hujurat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "bcab72eeb40a47cd71c7ce7efa1947319246cedd25adef3d741ad93c9407cb3e"
+ },
+ "web/surah/al-humazah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6ad7d488de399859accd253643d1e358d56cd6433b196aabb3ac4a77526a8d9c"
+ },
+ "web/surah/al-ikhlas/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "7a2544ef95afe13d662fc54090e196cf11400bc33fedbd04ae04ebe6d92958d2"
+ },
+ "web/surah/al-infitar/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b9d5c737383bc2644236efa25cd01ba801afd4b575f7cdacbb48afcedd03e4ca"
+ },
+ "web/surah/al-insan/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "eae4ca9be357e69f26d6a8777f7d3a735351579c3b77a6d46f1e4fece685642c"
+ },
+ "web/surah/al-inshiqaq/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "a423677c6d87880f3d045312b710f0c0f8ab8ad61c2922717e3ffad8ac076684"
+ },
+ "web/surah/al-isra/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "2d7f848af97a1cee08007b80785a828f45f594e70fb9fcffae2a0a68f217b8ff"
+ },
+ "web/surah/al-jathiyah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "47f0ba97f1bde3e0c17510f8199de1e3a5a78619cbee28766466f00fd56ac7ea"
+ },
+ "web/surah/al-jinn/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "51eaa35fd2b25ff764cf20f5ca27e9f54c8ae29fd586afff2466181b795db854"
+ },
+ "web/surah/al-jumuah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "170b13c134beaebd006f0e6e8b6d62c0d43a28809bc63bf8be3af2b051a940f3"
+ },
+ "web/surah/al-kafirun/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "372f297fab70ba787e6d095c266d10b1b3897238334c5a0d12139d762f808fbc"
+ },
+ "web/surah/al-kahf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0bdc9e8b87bbfd84bd82c484a4d1b98e987f760e5d9f884a8c252ec9f6d67a0e"
+ },
+ "web/surah/al-kawthar/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "e0387d7510c08dc60e668d86846d0fed038692d52ce7726e8a37f77470b06703"
+ },
+ "web/surah/al-layl/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "92225e99c5561e431700144b9dcb4e1a0f9a057544e457439e7d4ba6154ee5dd"
+ },
+ "web/surah/al-maarij/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "59f4eb1c618f30a714c0c000cfc0549ac694677880118985359a76e1145e7fc3"
+ },
+ "web/surah/al-maidah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "d0c84f02ee35c4e8a3c58cdd9cc4d0398eff857cf77aa5315838c1a3c28711b7"
+ },
+ "web/surah/al-masad/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "5811466c25e28f32584795193f0ef40204a9dc131d234bcaf3577b157efd4a64"
+ },
+ "web/surah/al-maun/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "d686a736a05342c5ef29bc372d75e2172ceb61b6c80bd58153c344a87b5d232b"
+ },
+ "web/surah/al-muddaththir/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "076535a5e6e5b01a5666a74121b6ed60785d7b90febe43faf9bb8f808a5ee225"
+ },
+ "web/surah/al-mujadila/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0084ec6d8904c4b8ac50c01999f2a69ad8fb36ee203499346e10d460a33fafa0"
+ },
+ "web/surah/al-mulk/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0d58c3dabc0407e2231f2863563dadd4802689599c321b1458f2de8951f9e9c2"
+ },
+ "web/surah/al-muminun/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "d0ed8572ec21802d489f8ff467e833dde13102676f170f94fce6ac0eefb70516"
+ },
+ "web/surah/al-mumtahanah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "c82eceb70580988dd8576df8f76db87c9b020c96169deb61e4a893a0f44e785b"
+ },
+ "web/surah/al-munafiqun/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "c7297e2dfb53f4db2675d6b30ba1cc1a7f4ff6cce7154fd3078e9eb5abb62780"
+ },
+ "web/surah/al-mursalat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "edcb399434150539663dcb407dd6b6641bcc89c2c4f3f8c4913cf2bae84501e3"
+ },
+ "web/surah/al-mutaffifin/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "7591fad7a99c4421075819403eff7a059baaa9c4d48865e216fd4fc4cb87ea23"
+ },
+ "web/surah/al-muzzammil/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b7ae00119c4d68143e0cdc47dc195cb12c214409e88190d0da5068ef8aec2b7d"
+ },
+ "web/surah/al-qadr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "a3f448f845fd2e25bf3ea995972645b336566139c156237884f0b55471396c9e"
+ },
+ "web/surah/al-qalam/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "ea8015cb558d9b017305b700712dd798ad59992a0975f3416621eabc5040c031"
+ },
+ "web/surah/al-qamar/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "1dc45d8b1692306bc7c8838a4f1535b1940163d3710bca8c0f1903628e05c59b"
+ },
+ "web/surah/al-qariah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "31322c519329ee6fea2876dfbde7c83a5ce1fd6c4f3dcd75c8c62188492b666f"
+ },
+ "web/surah/al-qasas/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "33d764cef3566e4091a914fdb8e216361e595e36b8775eccad55dda08558dad0"
+ },
+ "web/surah/al-qiyamah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "07ffe6a776d7b18b4551fa14cda2701feeb94311a87a0e88eb2e114dec14abf9"
+ },
+ "web/surah/al-waqiah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "cf613fb311ae192d9ecbc08570bfb1cbf12cf8bfa4175639e3436a2830f54cff"
+ },
+ "web/surah/ali-imran/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "049d675ba12f2ce887711f4d00556d3d92d1c5316105ebda35a8c63728c566ac"
+ },
+ "web/surah/an-naba/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0dd2b774dedc9690a9893557e6564ee54b77d6a303a07b8cbb6949101e2c6f0a"
+ },
+ "web/surah/an-nahl/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "fb7de03677c20c8028ca5bdc5691d99e60d4178db9ba3f015e5eb8b525754e30"
+ },
+ "web/surah/an-najm/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "17c6f5bc1d661ff2231b98f036297ce79af6ee67b6729e36993bdd7f77777ef0"
+ },
+ "web/surah/an-naml/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "88ce52eae186ca9f00801112fbf2b13c503c22cf841bc0667ebc9b046e6125f7"
+ },
+ "web/surah/an-nas/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b491c048da349f06e4d68cb7186e970d0b0a6b6d077a47282eeb279ec4617302"
+ },
+ "web/surah/an-nasr/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "a4ddd8e708cf554d413bf3523faab2423b1464f57fb55f11f6d69923a34af7e7"
+ },
+ "web/surah/an-naziat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "14f81b96be51f4d8572a72762d0cac7b453e726526711445b646b6556ec91997"
+ },
+ "web/surah/an-nisa/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "dee6e103154ae15455584a6f8fec02f3e9d08327d6ada8fb2baa0c35064d9958"
+ },
+ "web/surah/an-nur/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "502df778ab6439ac86ef99ea60d80afdd7fae3d384ee8294646481a0d45d5527"
+ },
+ "web/surah/ar-rad/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "19bd53d0d1d61a4330d05359b4ce23989b37737d5ae51f323e25a013d16793d0"
+ },
+ "web/surah/ar-rahman/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "f8c1d3b8b8ed580d3d246633864aa7f50d900912e9b3a8375490b6f4ecdce7ac"
+ },
+ "web/surah/ar-rum/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "fd671853c001f60c145008bb884c431b17d5df81408e069572b51fabf6a38002"
+ },
+ "web/surah/as-saf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "bd87af9eea2cddc71c15ceafab6b82e40b74ec4d2dd80303553f97a4a89fe364"
+ },
+ "web/surah/as-saffat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "5cd6093234a9cecd800e09f50e88967a4ffd7ccfa9108fb8f7e63352baf5716c"
+ },
+ "web/surah/as-sajdah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "01450d69e93cffc18ba4354df0a54fa61f9134ba2b7773ed4ec5b6a0bfd7112b"
+ },
+ "web/surah/ash-shams/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "3ea8ac502600312e6b3f86201567a2002affdecce2aa314fbd6f5d40f5c261da"
+ },
+ "web/surah/ash-sharh/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "98d1211442157193a4e11e87943f5be56c46f7a54c90d356d66a8007d5afb527"
+ },
+ "web/surah/ash-shuara/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b7d6dc4bbc31f934d4d42b6197fd4ee5894599dc4761314f938dbec4900faf28"
+ },
+ "web/surah/ash-shuraa/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6a2e8ff41d01101b16e5d6e9ab04cf67fd8e054a69ea2913e5bd36d6fa2d30d2"
+ },
+ "web/surah/at-taghabun/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "9b98f1fc20e69c6bd115a10ec5390752d5e290e0c06262c2377f285550068b88"
+ },
+ "web/surah/at-tahrim/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "28c5a7ce78ff7665ebbc19ed8f1bcf4146ffb41ed34fa4974f806089b4b1ec39"
+ },
+ "web/surah/at-takathur/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "9fb8c1cf11cbda8aa557850f714d0243441894c6ed3e49d28cc363bb18ad6e69"
+ },
+ "web/surah/at-takwir/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "49e36cc22cb081fe01fcad970ab39ed191003f10a7700a1c95bfc6fd283d0116"
+ },
+ "web/surah/at-talaq/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "819e477e49bc2ebb761a1772768f7a21e88c8a428a0158eedaec34d2dc1212a8"
+ },
+ "web/surah/at-tariq/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "2843770c401042583756ff1db3fc0544d55606d8b312dd52bd548a5ac50a3883"
+ },
+ "web/surah/at-tawbah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "e7a6a5e81b06cafb27246ea7b301143d235bcf50d247cfb172e09dcb98f87335"
+ },
+ "web/surah/at-tin/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b3171db382f7e9d6df112c35c04a9aa48ae411acc1094d28bf29563b4cb01f5f"
+ },
+ "web/surah/at-tur/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "0b578ec57392914c3b97c3d393f182c6d9239a3006f19663053b64bd0ca3edd5"
+ },
+ "web/surah/az-zalzalah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "71e99cb8007b989ada1ddc038fb6de9b6fddc78638b2471766a9b0abc503ea45"
+ },
+ "web/surah/az-zukhruf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "be106486783ccef366ce79c2224632229ed5f8f891cbc8d943db71cf6aee50ed"
+ },
+ "web/surah/az-zumar/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "52f046cfc8ebe35306c8546a1e1402b6b231a6541483e00e32f7cae10700ddfe"
+ },
+ "web/surah/fatir/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "e70e84f813df4ec2f00ab14838649be685f6ab1852379a570404ed5cb9f54138"
+ },
+ "web/surah/fussilat/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "5eca78aff9e30bb1e97a88bd3aed766154ae41d6e5e8bce073a84b7474fa23a7"
+ },
+ "web/surah/ghafir/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "87857979d72e3f1a28973d6c45601ecd4636e669e65dd110cebfa19fd3b256ca"
+ },
+ "web/surah/hud/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "9db3af33982fa1edf7125095c22e1ace8b26d7bd1f4dac73cf16a990f29dff37"
+ },
+ "web/surah/ibrahim/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "8eb86b88523df93930e52d91636d1fddb651d3e83e10218115453c5577b72dda"
+ },
+ "web/surah/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "f04a4d626f522ba283981aa1bfc84a5a4a099968456b4cc09d94322252dca334"
+ },
+ "web/surah/luqman/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "ae0da28d6f3dee357d6f4920afdfc4bfec06f9814afbea8f3cc4083f8914ea02"
+ },
+ "web/surah/maryam/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "c4ad775b5fbb0bd3a87a13ad191cdcac8a82cf03fcd7758e7a6994ecaee0f143"
+ },
+ "web/surah/muhammad/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "ff3a07e36e2e0be5a0faac46a9c0f0c87a041b9639e545ebe74a5d05c4e641ed"
+ },
+ "web/surah/nuh/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "c296de4c9d0485a397704913b1fa3d216fee6cfe118cfa4d497809c05e253151"
+ },
+ "web/surah/qaf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6b7ab28a3171b66f98d511b8d9ebdaa7f0cab1acf1c3962e4c7e855a6fcb600a"
+ },
+ "web/surah/quraysh/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "1ab7e06806414ff67e03f3e854fcbed7a1ff8bc7e2c9421c6ea024a3d432058c"
+ },
+ "web/surah/saba/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "26642752bc9d0a3659c812f76a68554c2c96ad4b7f34afd0c85a67b84e6695d2"
+ },
+ "web/surah/sad/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "21564ad267fe33ec800fba5807af995985e3fb9660eaec66c241f1069680a6e9"
+ },
+ "web/surah/taha/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "99ec3a0296a26fd035e17dee0c409cad35543907d71d1804b7989b41c79f1fd4"
+ },
+ "web/surah/ya-sin/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "a14363a966fb9765f3ef7504f331d2151e3e4cccb5a5c8526c4088d4c2f724e3"
+ },
+ "web/surah/yunus/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "b136749db416373d22f261478d55913cf0a0a56eba4e804f38aea46ed94e8dd2"
+ },
+ "web/surah/yusuf/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "6697b51e25bdb5fbfaa1ab757b88c6bccf616271d17f2f4a9521cbf2dd9730e7"
+ },
+ "web/terms-of-service/index.html": {
+  "lastmod": "2026-11-22",
+  "sha256": "8971c0cd59390a811103d79062f0bf99a36227236196b92a1a2c49ab4a4cc5a2"
+ }
+}

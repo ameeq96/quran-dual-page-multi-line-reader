@@ -1,9 +1,11 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../../../app/app_theme.dart';
 import '../../../../../app/reader_localization.dart';
+import '../../../../../app/reader_messages.dart';
 import '../../../domain/models/reader_settings.dart';
 import '../app_motion.dart';
 import 'home_hero_card.dart';
@@ -316,9 +318,9 @@ class _HomeEditionSelectorState extends State<HomeEditionSelector> {
           downloadProgress: widget.isEditionDownloading(edition)
               ? widget.downloadProgressForEdition(edition)
               : null,
-          onTap: () => widget.isEditionReady(edition)
+          onTap: ReaderAnalyticsService.instance.action('home_sections.on_tap', () => widget.isEditionReady(edition)
               ? widget.onSelectEdition(edition)
-              : widget.onDownloadEdition(edition),
+              : widget.onDownloadEdition(edition))!,
         ),
       ],
     ];
@@ -352,7 +354,7 @@ class _HomeEditionSelectorState extends State<HomeEditionSelector> {
                     context,
                     nightMode ? 'Use light app theme' : 'Use dark app theme',
                   ),
-                  onPressed: () => widget.onToggleNightMode(!nightMode),
+                  onPressed: ReaderAnalyticsService.instance.action('home_sections.on_pressed', () => widget.onToggleNightMode(!nightMode)),
                   icon: Icon(
                     nightMode
                         ? Icons.light_mode_outlined
@@ -441,7 +443,7 @@ class _EditionPill extends StatelessWidget {
             shape: const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: onTap,
+              onTap: ReaderAnalyticsService.instance.action('home_sections.on_tap_2', onTap),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
@@ -554,7 +556,7 @@ class HomeQuickAction extends StatelessWidget {
           shape: shape,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onTap,
+            onTap: ReaderAnalyticsService.instance.action('home_sections.on_tap_3', onTap),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -637,6 +639,7 @@ class HomeDailyFocusCard extends StatelessWidget {
     required this.streakDays,
     required this.compact,
     required this.onTap,
+    this.footer,
   });
 
   final int pages;
@@ -644,6 +647,9 @@ class HomeDailyFocusCard extends StatelessWidget {
   final int streakDays;
   final bool compact;
   final VoidCallback onTap;
+
+  /// Extra content under the daily target, such as the Khatam progress.
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -706,10 +712,7 @@ class HomeDailyFocusCard extends StatelessWidget {
           const SizedBox(width: 6),
           Flexible(
             child: Text(
-              tr(
-                context,
-                '$streakDays ${tr(context, streakDays == 1 ? 'day' : 'days')} of consistency',
-              ),
+              ReaderMessages.of(context).daysOfConsistency(streakDays),
               style: theme.textTheme.labelMedium?.copyWith(
                 color: scheme.onSecondaryContainer,
                 fontFeatures: _figures,
@@ -757,7 +760,7 @@ class HomeDailyFocusCard extends StatelessWidget {
                       ),
                       IconButton(
                         tooltip: tr(context, 'View reading dashboard'),
-                        onPressed: onTap,
+                        onPressed: ReaderAnalyticsService.instance.action('home_sections.on_pressed_2', onTap),
                         icon: const Icon(Icons.north_east_rounded, size: 18),
                       ),
                     ],
@@ -785,7 +788,9 @@ class HomeDailyFocusCard extends StatelessWidget {
                                         ),
                                   ),
                                   TextSpan(
-                                    text: tr(context, ' / $pages pages'),
+                                    text: ReaderMessages.of(
+                                      context,
+                                    ).outOfPagesSuffix(pages),
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                       fontFeatures: _figures,
@@ -808,10 +813,15 @@ class HomeDailyFocusCard extends StatelessWidget {
                       tr(context, 'Small steps make a beautiful habit.'),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
-                        height: 1.5,
+                        height: AppTheme.scriptLineHeight(1.5),
                       ),
                     ),
                   ],
+                  if (footer != null)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: footer,
+                    ),
                 ],
               ),
             ),
@@ -977,7 +987,7 @@ class HomeMenuTile extends StatelessWidget {
           tr(context, subtitle),
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
-            height: 1.4,
+            height: AppTheme.scriptLineHeight(1.4),
           ),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
@@ -1117,7 +1127,7 @@ class HomeMenuTile extends StatelessWidget {
             ),
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: onTap, child: body),
+          child: InkWell(onTap: ReaderAnalyticsService.instance.action('home_sections.on_tap_4', onTap), child: body),
         ),
       ),
     );

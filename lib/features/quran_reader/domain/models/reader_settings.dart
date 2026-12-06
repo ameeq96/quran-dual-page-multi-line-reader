@@ -154,6 +154,8 @@ class ReaderSettings {
   const ReaderSettings({
     required this.mushafEdition,
     required this.fullscreenReading,
+    this.keepScreenOn = false,
+    this.lowDataReading = false,
     required this.showPageNumbers,
     required this.preferImageMode,
     required this.customBrightnessEnabled,
@@ -173,6 +175,8 @@ class ReaderSettings {
   const ReaderSettings.defaults()
       : mushafEdition = MushafEdition.lines16,
         fullscreenReading = false,
+        keepScreenOn = false,
+        lowDataReading = false,
         showPageNumbers = true,
         preferImageMode = true,
         customBrightnessEnabled = false,
@@ -190,6 +194,8 @@ class ReaderSettings {
 
   final MushafEdition mushafEdition;
   final bool fullscreenReading;
+  final bool keepScreenOn;
+  final bool lowDataReading;
   final bool showPageNumbers;
   final bool preferImageMode;
   final bool customBrightnessEnabled;
@@ -208,6 +214,8 @@ class ReaderSettings {
   ReaderSettings copyWith({
     MushafEdition? mushafEdition,
     bool? fullscreenReading,
+    bool? keepScreenOn,
+    bool? lowDataReading,
     bool? showPageNumbers,
     bool? preferImageMode,
     bool? customBrightnessEnabled,
@@ -226,6 +234,8 @@ class ReaderSettings {
     return ReaderSettings(
       mushafEdition: mushafEdition ?? this.mushafEdition,
       fullscreenReading: fullscreenReading ?? this.fullscreenReading,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+      lowDataReading: lowDataReading ?? this.lowDataReading,
       showPageNumbers: showPageNumbers ?? this.showPageNumbers,
       preferImageMode: preferImageMode ?? this.preferImageMode,
       customBrightnessEnabled:
@@ -254,6 +264,8 @@ class ReaderSettings {
     return other is ReaderSettings &&
         other.mushafEdition == mushafEdition &&
         other.fullscreenReading == fullscreenReading &&
+        other.keepScreenOn == keepScreenOn &&
+        other.lowDataReading == lowDataReading &&
         other.showPageNumbers == showPageNumbers &&
         other.preferImageMode == preferImageMode &&
         other.customBrightnessEnabled == customBrightnessEnabled &&
@@ -274,6 +286,8 @@ class ReaderSettings {
   int get hashCode => Object.hash(
         mushafEdition,
         fullscreenReading,
+        keepScreenOn,
+        lowDataReading,
         showPageNumbers,
         preferImageMode,
         customBrightnessEnabled,

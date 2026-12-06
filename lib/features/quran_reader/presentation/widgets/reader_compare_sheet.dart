@@ -1,7 +1,9 @@
+import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../../../core/constants/quran_constants.dart';
 import '../../domain/models/quran_page.dart';
@@ -37,7 +39,7 @@ class _QuranCompareScreenState extends State<QuranCompareScreen> {
     }
     messenger.showSnackBar(
       SnackBar(
-        content: Text(tr(context, '${edition.label} is now active in the reader.')),
+        content: Text(ReaderMessages.of(context).editionNowActive(tr(context, edition.label))),
       ),
     );
   }
@@ -154,7 +156,10 @@ class _CompareHeader extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(context, 'Current reader page $currentPageNumber in ${activeEdition.label}. Switch edition directly from any card below.'),
+                  ReaderMessages.of(context).currentReaderPageInEdition(
+                    currentPageNumber,
+                    tr(context, activeEdition.label),
+                  ),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -219,7 +224,10 @@ class _CompareEditionCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        tr(context, '${edition.companyLabel} - Reader page $navigationPage'),
+                        ReaderMessages.of(context).publisherReaderPage(
+                          tr(context, edition.companyLabel),
+                          navigationPage,
+                        ),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -295,7 +303,7 @@ class _CompareEditionCard extends StatelessWidget {
               tr(context, edition.historySummary),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
-                height: 1.5,
+                height: AppTheme.scriptLineHeight(1.5),
               ),
             ),
             const SizedBox(height: 14),
@@ -306,7 +314,7 @@ class _CompareEditionCard extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 48),
                       ),
-                      onPressed: onUseEdition,
+                      onPressed: ReaderAnalyticsService.instance.action('reader_compare_sheet.on_pressed', onUseEdition),
                       icon: const Icon(Icons.check_circle_outline_rounded),
                       label: Text(tr(context, 'Back to reader')),
                     )
@@ -314,9 +322,9 @@ class _CompareEditionCard extends StatelessWidget {
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(0, 48),
                       ),
-                      onPressed: onUseEdition,
+                      onPressed: ReaderAnalyticsService.instance.action('reader_compare_sheet.on_pressed_2', onUseEdition),
                       icon: const Icon(Icons.swap_horiz_rounded),
-                      label: Text(tr(context, 'Use ${edition.label}')),
+                      label: Text(ReaderMessages.of(context).useEdition(tr(context, edition.label))),
                     ),
             ),
           ],

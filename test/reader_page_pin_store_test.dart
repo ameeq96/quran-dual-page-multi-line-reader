@@ -18,6 +18,23 @@ void main() {
 
   setUp(() { active = 'default'; SharedPreferences.setMockInitialValues({}); });
 
+  test('reading position replaces only the previous marker on the same scan', () async {
+    await store().save(pin(kind: ReaderPagePinKind.mistake, note: 'Keep this mistake'));
+    await store().save(pin(id: 'bcdefghijklmnopq', kind: ReaderPagePinKind.readingPosition, y: .2));
+    await store().save(pin(id: 'cdefghijklmnopqr', image: 'b', kind: ReaderPagePinKind.readingPosition));
+    await store().save(pin(id: 'defghijklmnopqrs', kind: ReaderPagePinKind.readingPosition, y: .8));
+    final restored = await store().load();
+    expect(restored.length, 3);
+    expect(restored.singleWhere((entry) => entry.kind == ReaderPagePinKind.mistake).note, 'Keep this mistake');
+    final marker = restored.singleWhere((entry) => entry.imageIdentity == 'a' * 64 && entry.kind == ReaderPagePinKind.readingPosition);
+    expect(marker.y, .8);
+    expect(restored.where((entry) => entry.imageIdentity == 'b' * 64).length, 1);
+    expect(await store(page: 2).load(), isEmpty);
+    expect(await store(edition: '13_lines').load(), isEmpty);
+    await expectLater(store().save(pin(id: marker.id, image: 'b', kind: ReaderPagePinKind.readingPosition)), throwsFormatException);
+    expect((await store().load()).length, 3);
+  });
+
   test('note and mistake pins persist with exact image identity and normalized coordinates', () async {
     final subject = store();
     await subject.save(pin());
