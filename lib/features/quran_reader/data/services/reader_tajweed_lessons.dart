@@ -11,26 +11,26 @@ class ReaderTajweedLesson {
 }
 
 const tajweedSource =
-    'https://download.understandquran.com/fileadmin/user_upload/ebooks/english/Learn_Tajweed.pdf';
+    'https://www.dawateislami.net/bookslibrary/en/madani-qaida';
 const readerTajweedLessons = <ReaderTajweedLesson>[
   ReaderTajweedLesson(
       'articulation',
       'Articulation points',
       'Practise each letter’s articulation point with a teacher. Keep similar letters distinct.',
       'ع  ء  ح  ه',
-      '$tajweedSource#page=6'),
+      tajweedSource),
   ReaderTajweedLesson(
       'ghunnah',
       'Ghunnah',
       'Noon or meem with shaddah has a nasal sound held for two counts.',
       'نّ  مّ',
-      '$tajweedSource#page=16'),
+      tajweedSource),
   ReaderTajweedLesson(
       'madd',
       'Natural madd',
       'Natural madd lasts two counts. Other madd types have different rules.',
       'ا  و  ي',
-      '$tajweedSource#page=16'),
+      tajweedSource),
   ReaderTajweedLesson(
       'stopping',
       'Stopping and restarting',

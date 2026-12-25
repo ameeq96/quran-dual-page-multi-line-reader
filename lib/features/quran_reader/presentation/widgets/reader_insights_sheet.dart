@@ -3,6 +3,7 @@ import 'reader_bookmarks_sheet.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../widgets/reader_translation_drawer.dart' show ReaderStudySources;
 import '../../../../app/reader_messages.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -12,7 +13,6 @@ import '../../domain/models/reader_settings.dart';
 import '../controllers/quran_reader_controller.dart';
 import 'app_motion.dart';
 import 'reader_app_bar.dart';
-import 'reader_skeleton.dart';
 import 'reader_sheet_frame.dart';
 
 enum _StudySection { translation, tafsir, notes }
@@ -100,8 +100,6 @@ class ReaderInsightsContent extends StatefulWidget {
 }
 
 class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
-  late Future<String?> _chapterInfoFuture;
-  late Future<String?> _tafsirFuture;
   late final TextEditingController _noteController;
   late String _studyContextKey;
   final Map<String, String> _noteDrafts = <String, String>{};
@@ -115,8 +113,6 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
   void initState() {
     super.initState();
     _studyContextKey = _currentStudyContextKey;
-    _chapterInfoFuture = widget.controller.loadCurrentChapterInfo();
-    _tafsirFuture = widget.controller.loadCurrentTafsirExcerpt();
     _noteController = TextEditingController(
       text:
           widget.controller.noteForPage(widget.controller.currentPageNumber) ??
@@ -163,8 +159,6 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
     _noteDrafts[_studyContextKey] = _noteController.text;
     setState(() {
       _studyContextKey = nextKey;
-      _chapterInfoFuture = widget.controller.loadCurrentChapterInfo();
-      _tafsirFuture = widget.controller.loadCurrentTafsirExcerpt();
       _noteController.text = _noteDrafts[nextKey] ??
           widget.controller.noteForPage(widget.controller.currentPageNumber) ?? '';
     });
@@ -186,8 +180,6 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
       _stopListeningForContextChanges(oldWidget.controller);
       _noteDrafts.clear();
       _studyContextKey = _currentStudyContextKey;
-      _chapterInfoFuture = widget.controller.loadCurrentChapterInfo();
-      _tafsirFuture = widget.controller.loadCurrentTafsirExcerpt();
       _noteController.text =
           widget.controller.noteForPage(widget.controller.currentPageNumber) ?? '';
       _dailyTargetDraft = widget.controller.dailyTargetPages.toDouble();
@@ -564,8 +556,10 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      SelectableText(
-                        translation.isEmpty ? tr(context, 'Translation is unavailable for this selection.') : translation,
+                      if (translation.isEmpty)
+                        ReaderStudySources(urdu: _pane == _TranslationPane.urdu)
+                      else SelectableText(
+                        translation,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           height: _pane == _TranslationPane.urdu ? 1.8 : 1.6,
                         ),
@@ -576,17 +570,7 @@ class _ReaderInsightsContentState extends State<ReaderInsightsContent> {
                 SizedBox(height: sectionGap),
                 ],
                 if (_section == _StudySection.tafsir) ...[
-                _FutureTextSection(
-                  title: tr(context, 'Surah overview'),
-                  future: _chapterInfoFuture,
-                  staggerIndex: 0,
-                ),
-                SizedBox(height: sectionGap),
-                _FutureTextSection(
-                  title: tr(context, 'Tafsir excerpt'),
-                  future: _tafsirFuture,
-                  staggerIndex: 1,
-                ),
+                _SectionCard(staggerIndex: 0, child: const ReaderStudySources(tafsir: true)),
                 SizedBox(height: sectionGap),
                 ],
                 if (_section == _StudySection.notes) ...[
@@ -796,63 +780,6 @@ class _FolderBookmarkGroup extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FutureTextSection extends StatelessWidget {
-  const _FutureTextSection({
-    required this.title,
-    required this.future,
-    this.staggerIndex,
-  });
-
-  final String title;
-  final Future<String?> future;
-  final int? staggerIndex;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return _SectionCard(
-      staggerIndex: staggerIndex,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            tr(context, title),
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 12),
-          FutureBuilder<String?>(
-            future: future,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const ReaderSkeletonLines(
-                  lineCount: 4,
-                  lineHeight: 12,
-                  spacing: 10,
-                  lastLineWidthFactor: 0.68,
-                );
-              }
-              final text = snapshot.data;
-              if (text == null || text.trim().isEmpty) {
-                return Text(
-                  tr(context, 'No additional content is available right now.'),
-                  style: theme.textTheme.bodyMedium,
-                );
-              }
-              return SelectableText(
-                text,
-                style: theme.textTheme.bodyMedium?.copyWith(height: AppTheme.scriptLineHeight(1.6)),
-              );
-            },
-          ),
-        ],
       ),
     );
   }

@@ -7,10 +7,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/services/reader_content_sync.dart';
 import '../../../../core/services/browser_file_store.dart';
 import '../../domain/models/quran_reciter.dart';
 import 'reader_audio_practice.dart';
@@ -53,9 +55,71 @@ class QuranAudioService {
   final StreamController<String> _playbackErrors = StreamController<String>.broadcast();
   Stream<String> get playbackErrors => _playbackErrors.stream;
   List<QuranReciter>? _recitersCache;
+  static const kanzulIman = QuranReciter(
+    id: 999999, name: 'Kanzul Iman · Abdul Razaq', style: null,
+  );
+
+  Future<void>? _kanzulRequest;
+
+  Future<_QuranChapterAudio> _kanzulTrack(int chapterId) async {
+    if (chapterId < 1 || chapterId > 114) {
+      throw StateError('Kanzul Iman audio unavailable.');
+    }
+    final request = _kanzulRequest ??= _loadKanzulFeed();
+    try {
+      await request;
+      return _chapterAudioCache['${kanzulIman.id}:$chapterId'] ??
+          (throw StateError('Kanzul Iman audio unavailable.'));
+    } finally {
+      if (identical(_kanzulRequest, request)) _kanzulRequest = null;
+    }
+  }
+
+  Future<void> _loadKanzulFeed() async {
+    const feed = 'https://anchor.fm/s/546df5d4/podcast/';
+    final response = await _client.get(Uri.parse('${feed}rss')).timeout(_networkTimeout);
+    if (response.statusCode != 200) throw StateError('Kanzul Iman audio unavailable.');
+    final xml = utf8.decode(response.bodyBytes);
+    if (!xml.contains('Al Quran (Kanzul Iman) with Urdu Translation')) {
+      throw StateError('Kanzul Iman audio unavailable.');
+    }
+    final title = RegExp(r'<title><!\[CDATA\[(\d{3}) - Surah ');
+    final enclosure = RegExp(r'<enclosure\s+url="([^"]+)"[^>]*type="audio/mpeg"');
+    final seen = <int>{};
+    final tracks = <String, _QuranChapterAudio>{};
+    for (final match in RegExp(r'<item>(.*?)</item>', dotAll: true).allMatches(xml)) {
+      final item = match.group(1)!;
+      final id = int.tryParse(title.firstMatch(item)?.group(1) ?? '');
+      if (id == null || id < 1 || id > 114) continue;
+      final key = '${kanzulIman.id}:$id';
+      if (!seen.add(id)) {
+        tracks.remove(key);
+        continue;
+      }
+      final url = enclosure.firstMatch(item)?.group(1);
+      if (url != null && url.startsWith('${feed}play/') && url.endsWith('.mp3')) {
+        tracks[key] = _QuranChapterAudio(url, const []);
+      }
+    }
+    _chapterAudioCache.addAll(tracks);
+  }
   final Map<String, _QuranChapterAudio> _chapterAudioCache = {};
   final Map<String, Future<_QuranChapterAudio>> _chapterAudioRequests = {};
-  List<Map<String, dynamic>> _currentTimings = const [];
+  List<Map<String, dynamic>> _timings = const [];
+  bool _orderedTimings = true;
+  List<Map<String, dynamic>> get _currentTimings => _timings;
+  set _currentTimings(List<Map<String, dynamic>> timings) {
+    _timings = timings;
+    _orderedTimings = true;
+    for (var i = 1; i < timings.length; i++) {
+      final end = timings[i - 1]['timestamp_to'];
+      final start = timings[i]['timestamp_from'];
+      if (end is! int || start is! int || end > start) {
+        _orderedTimings = false;
+        break;
+      }
+    }
+  }
   int? loadedReciterId;
   int? loadedChapterId;
   static int _downloadSequence = 0;
@@ -125,11 +189,23 @@ class QuranAudioService {
     final ranges=await QuranJuzAudio.ranges(juz);
     final sources=<AudioSource>[];
     final clips=<({Duration start, Duration? end, List<Map<String,dynamic>> timings})>[];
-    for (var offset=0; offset<ranges.length; offset+=4) {
+    final translated = reciterId == kanzulIman.id;
+    if (translated) {
+      // Alahazrat publishes Al-Fatihah separately from the first Sipara.
+      const base = 'https://www.alahazrat.info/alquran_mp3/para/mp3/';
+      for (final file in [if (juz == 1) 'fatiha', 'para${juz.toString().padLeft(2, '0')}']) {
+        final tag = MediaItem(id: 'quran-juz-$juz-$reciterId-$file', album: 'Sipara $juz',
+          title: file == 'fatiha' ? chapterName(1) : 'Sipara $juz', artist: 'Kanzul Iman · Alahazrat.net',
+          extras: {'reciterId': reciterId, 'juz': juz});
+        sources.add(AudioSource.uri(Uri.parse('$base$file.mp3'), tag: tag));
+        clips.add((start: Duration.zero, end: null, timings: const <Map<String,dynamic>>[]));
+      }
+    }
+    for (var offset=0; !translated && offset<ranges.length; offset+=4) {
       if (generation!=_sourceGeneration) return;
       final batch=await Future.wait(ranges.skip(offset).take(4).map((range) async {
         final path=await localFilePathForChapter(reciterId:reciterId,chapterId:range.chapterId);
-        var timings=await _loadSavedTimings(reciterId, range.chapterId);
+        var timings=path == null ? const <Map<String, dynamic>>[] : await _loadSavedTimings(reciterId, range.chapterId);
         _QuranChapterAudio? remote;
         if (path==null || timings.isEmpty) {
           remote=await _loadChapterAudio(reciterId:reciterId,chapterId:range.chapterId);
@@ -145,14 +221,18 @@ class QuranAudioService {
       if (generation!=_sourceGeneration) return;
       for (final item in batch) { sources.add(item.source); clips.add(item.clip); }
     }
+    if (generation!=_sourceGeneration || session!=_offlineQueueSession) return;
     var installed = false;
     void select(int? index) {
-      if (!installed || session!=_offlineQueueSession || index==null || index<0 || index>=ranges.length) return;
-      loadedReciterId=reciterId; loadedChapterId=ranges[index].chapterId;
+      if (!installed || session!=_offlineQueueSession || index==null || index<0 || index>=sources.length) return;
+      final chapterId = ranges[index].chapterId;
+      loadedReciterId=reciterId;
+      // A whole Sipara position cannot be bookmarked as a Surah timestamp.
+      loadedChapterId=translated ? null : chapterId;
       _currentTimings=clips[index].timings;
-      QuranJuzPlayback.set(this,QuranJuzPlayback(juz:juz,chapterId:loadedChapterId!,originalOffset:clips[index].start));
+      QuranJuzPlayback.set(this,QuranJuzPlayback(juz:juz,chapterId:chapterId,originalOffset:clips[index].start));
       if (_practice?.active ?? false) unawaited(_practice!.cancel());
-      onChapterChanged?.call(loadedChapterId!);
+      onChapterChanged?.call(chapterId);
     }
     _offlineQueueSubscription=_player.currentIndexStream.listen(select);
     try {
@@ -203,6 +283,23 @@ class QuranAudioService {
 
   String? verseKeyAtPosition(Duration position) {
     final milliseconds = position.inMilliseconds;
+    if (_orderedTimings) {
+      var low = 0;
+      var high = _currentTimings.length;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        final timing = _currentTimings[mid];
+        if (milliseconds < (timing['timestamp_from'] as int)) {
+          high = mid;
+        } else if (milliseconds >= (timing['timestamp_to'] as int)) {
+          low = mid + 1;
+        } else {
+          return timing['verse_key'] as String;
+        }
+      }
+      return null;
+    }
+    // Preserve first-match behavior for overlapping or unsorted clips.
     for (final timing in _currentTimings) {
       final from = timing['timestamp_from'] as int;
       final to = timing['timestamp_to'] as int;
@@ -278,7 +375,7 @@ class QuranAudioService {
     );
     if (generation != _sourceGeneration) return;
     _currentTimings = const [];
-    final cachedTimings = await _loadSavedTimings(reciterId, chapterId);
+    final cachedTimings = localFilePath == null ? const <Map<String, dynamic>>[] : await _loadSavedTimings(reciterId, chapterId);
     _QuranChapterAudio? chapterAudio;
     if (localFilePath == null || cachedTimings.isEmpty) {
       try {
@@ -323,6 +420,7 @@ class QuranAudioService {
     required int reciterId,
     required int chapterId,
   }) async {
+    if (reciterId == kanzulIman.id) throw StateError('Kanzul Iman is streaming only.');
     final chapterAudio = await _loadChapterAudio(reciterId: reciterId, chapterId: chapterId);
     final audioUrl = chapterAudio.url;
     final response = await _client
@@ -332,23 +430,29 @@ class QuranAudioService {
       throw StateError('Unable to download recitation audio right now.');
     }
 
+    final sync = ReaderContentSync.instance;
+    final current = sync.recording(reciterId, chapterId);
+    if (sync.unavailable(reciterId, chapterId) || (current != null && current != audioUrl)) {
+      throw StateError('Recitation changed. Try again.');
+    }
     if (kIsWeb) {
       final store = BrowserFileStore.instance;
       await store.putBytes('audio:$reciterId:$chapterId:file', Uint8List.fromList(response.bodyBytes), 'audio/mpeg');
-      await store.putManifest('audio:$reciterId:$chapterId:timings', {'timestamps': chapterAudio.timings});
+      await store.putManifest('audio:$reciterId:$chapterId:timings', {'timestamps': chapterAudio.timings, 'source': audioUrl});
       return;
     }
     final outputFile = await _audioFileForChapter(
       reciterId: reciterId,
       chapterId: chapterId,
     );
-    await _writeNativeDownload(outputFile, response.bodyBytes, chapterAudio.timings);
+    await _writeNativeDownload(outputFile, response.bodyBytes, chapterAudio.timings, audioUrl);
   }
 
   Future<void> _writeNativeDownload(
     File output,
     List<int> bytes,
     List<Map<String, dynamic>> timings,
+    String audioUrl,
   ) async {
     await output.parent.create(recursive: true);
     final suffix = '${DateTime.now().microsecondsSinceEpoch}-${_downloadSequence++}';
@@ -367,7 +471,7 @@ class QuranAudioService {
       if (await pendingAudio.length() != bytes.length) {
         throw StateError('Downloaded recitation was not saved completely.');
       }
-      await pendingMetadata.writeAsString(json.encode(timings), flush: true);
+      await pendingMetadata.writeAsString(json.encode({'timestamps': timings, 'source': audioUrl}), flush: true);
       if (await output.exists()) {
         await output.rename(previousAudio.path);
         audioBackedUp = true;
@@ -429,6 +533,7 @@ class QuranAudioService {
     if (kIsWeb) {
       try {
         await BrowserFileStore.instance.initialize();
+        if (!await _isCurrentRecording(reciterId, chapterId)) return null;
         return BrowserFileStore.instance.urlFor('audio:$reciterId:$chapterId:file');
       } catch (_) {
         return null;
@@ -439,9 +544,20 @@ class QuranAudioService {
       chapterId: chapterId,
     );
     if (await file.exists() && await file.length() > 0) {
+      if (!await _isCurrentRecording(reciterId, chapterId)) return null;
       return file.path;
     }
     return null;
+  }
+
+  Future<bool> _isCurrentRecording(int reciterId, int chapterId) async {
+    final sync = ReaderContentSync.instance;
+    if (sync.unavailable(reciterId, chapterId)) return false;
+    final expected = sync.recording(reciterId, chapterId);
+    if (expected == null) return true;
+    final saved = await _savedMetadata(reciterId, chapterId);
+    // Older downloads used only a timings array. Keep those files intact.
+    return saved['source'] == null || saved['source'] == expected;
   }
 
   Future<bool> isChapterDownloaded({
@@ -461,42 +577,57 @@ class QuranAudioService {
       return BrowserFileStore.instance.keys.map((key) => RegExp(r'^audio:(\d+):(\d+):file$').firstMatch(key))
           .whereType<RegExpMatch>().map((match) => '${match.group(1)}-${match.group(2)}').toSet();
     }
-    final directory = await _audioDirectory();
-    if (!await directory.exists()) {
-      return <String>{};
-    }
+    return (await _nativeAudioSizes()).keys.toSet();
+  }
 
-    final files = directory.listSync();
-    final keys = <String>{};
-    for (final entity in files) {
-      if (entity is! File || entity.lengthSync() == 0) {
-        continue;
+  Future<Map<String, int>> _nativeAudioSizes() async {
+    final directory = await _audioDirectory();
+    final pattern = RegExp(r'^r(\d+)_c(\d+)\.mp3$');
+    final sizes = <String, int>{};
+    await for (final entity in directory.list()) {
+      if (entity is! File) continue;
+      final match = pattern.firstMatch(entity.uri.pathSegments.last);
+      if (match == null) continue;
+      final stat = await entity.stat();
+      if (stat.type == FileSystemEntityType.file && stat.size > 0) {
+        sizes['${match.group(1)}-${match.group(2)}'] = stat.size;
       }
-      final name =
-          entity.uri.pathSegments.isEmpty ? '' : entity.uri.pathSegments.last;
-      final match = RegExp(r'^r(\d+)_c(\d+)\.mp3$').firstMatch(name);
-      if (match == null) {
-        continue;
-      }
-      keys.add('${match.group(1)}-${match.group(2)}');
     }
-    return keys;
+    return sizes;
   }
 
   Future<List<({int reciterId, int chapterId, int bytes})>> downloadedAudioFiles() async {
     final files = <({int reciterId, int chapterId, int bytes})>[];
-    for (final key in await downloadedChapterKeys()) {
+    final sizes = kIsWeb ? null : await _nativeAudioSizes();
+    for (final key in sizes?.keys ?? await downloadedChapterKeys()) {
       final parts = key.split('-');
       final reciter = int.parse(parts[0]);
       final chapter = int.parse(parts[1]);
-      final bytes = kIsWeb
-          ? BrowserFileStore.instance.bytesForPrefix('audio:$reciter:$chapter:')
-          : await (await _audioFileForChapter(reciterId: reciter, chapterId: chapter)).length();
+      final bytes = sizes?[key] ?? BrowserFileStore.instance.bytesForPrefix('audio:$reciter:$chapter:');
       files.add((reciterId: reciter, chapterId: chapter, bytes: bytes));
     }
     files.sort((a, b) => a.reciterId == b.reciterId
         ? a.chapterId.compareTo(b.chapterId) : a.reciterId.compareTo(b.reciterId));
     return files;
+  }
+
+  Future<List<List<String>>> duplicateDownloads() async {
+    final files = await downloadedAudioFiles();
+    final sizes = <int, int>{};
+    for (final file in files) {
+      sizes[file.bytes] = (sizes[file.bytes] ?? 0) + 1;
+    }
+    final matches = <String, List<String>>{};
+    for (final file in files) {
+      if (file.bytes <= 0 || sizes[file.bytes] == 1) continue;
+      final reciter = file.reciterId;
+      final chapter = file.chapterId;
+      final digest = kIsWeb
+          ? sha256.convert(await BrowserFileStore.instance.readBytes(['audio:$reciter:$chapter:file']))
+          : await sha256.bind((await _audioFileForChapter(reciterId: reciter, chapterId: chapter)).openRead()).first;
+      matches.putIfAbsent(digest.toString(), () => []).add('$reciter:$chapter');
+    }
+    return matches.values.where((group) => group.length > 1).toList();
   }
 
   Future<void> pause() async {
@@ -576,11 +707,21 @@ class QuranAudioService {
 
   Future<_QuranChapterAudio> _loadChapterAudio({required int reciterId, required int chapterId}) async {
     final key = '$reciterId:$chapterId';
+    final sync = ReaderContentSync.instance;
+    if (sync.unavailable(reciterId, chapterId)) {
+      throw StateError('Recitation audio is unavailable.');
+    }
+    final expected = sync.recording(reciterId, chapterId);
     final cached = _chapterAudioCache[key];
-    if (cached != null) return cached;
+    if (cached != null && expected != null && cached.url != expected) {
+      _chapterAudioCache.remove(key);
+    }
+    if (cached != null && (expected == null || cached.url == expected)) return cached;
     final pending = _chapterAudioRequests[key];
     if (pending != null) return pending;
-    final request = _fetchChapterAudio(reciterId, chapterId);
+    final request = reciterId == kanzulIman.id
+        ? _kanzulTrack(chapterId)
+        : _fetchChapterAudio(reciterId, chapterId);
     _chapterAudioRequests[key] = request;
     try {
       final result = await request;
@@ -599,7 +740,12 @@ class QuranAudioService {
     final audioFile = payload['audio_file'] as Map<String, dynamic>?;
     final audioUrl = audioFile?['audio_url'] as String?;
     if (audioUrl == null || audioUrl.isEmpty) throw StateError('Recitation audio is unavailable.');
-    final result = _QuranChapterAudio(audioUrl, _normalizeTimings(audioFile?['timestamps']));
+    final sync = ReaderContentSync.instance;
+    final currentUrl = sync.recording(reciterId, chapterId);
+    if (sync.unavailable(reciterId, chapterId)) throw StateError('Recitation audio is unavailable.');
+    // Never apply old verse timings to a replacement recording.
+    final result = _QuranChapterAudio(currentUrl ?? audioUrl, currentUrl != null && currentUrl != audioUrl
+        ? const [] : _normalizeTimings(audioFile?['timestamps']));
     return result;
   }
 
@@ -619,16 +765,22 @@ class QuranAudioService {
   }
 
   Future<List<Map<String, dynamic>>> _loadSavedTimings(int reciterId, int chapterId) async {
+    return _normalizeTimings((await _savedMetadata(reciterId, chapterId))['timestamps']);
+  }
+
+  Future<Map<String, dynamic>> _savedMetadata(int reciterId, int chapterId) async {
     try {
       if (kIsWeb) {
         await BrowserFileStore.instance.initialize();
-        return _normalizeTimings(BrowserFileStore.instance.manifests['audio:$reciterId:$chapterId:timings']?['timestamps']);
+        return BrowserFileStore.instance.manifests['audio:$reciterId:$chapterId:timings'] ?? const {};
       }
       final file = await _audioFileForChapter(reciterId: reciterId, chapterId: chapterId);
       final metadata = File('${file.path}.timings.json');
-      return await metadata.exists() ? _normalizeTimings(json.decode(await metadata.readAsString())) : const [];
+      if (!await metadata.exists()) return const {};
+      final saved = json.decode(await metadata.readAsString());
+      return saved is List ? {'timestamps': saved} : saved as Map<String, dynamic>;
     } catch (_) {
-      return const [];
+      return const {};
     }
   }
 

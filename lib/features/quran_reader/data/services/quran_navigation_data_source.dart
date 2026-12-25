@@ -44,11 +44,14 @@ class QuranNavigationDataSource {
     final normalizedEdition = edition ?? MushafEdition.lines16;
     if (_isInitialized &&
         !forceRefresh &&
-        _activeEdition == normalizedEdition &&
         _standardSurahs.isNotEmpty &&
         _standardJuzs.isNotEmpty &&
         _surahsByEdition.containsKey(normalizedEdition) &&
         _juzsByEdition.containsKey(normalizedEdition)) {
+      if (_activeEdition != normalizedEdition) {
+        _activeEdition = normalizedEdition;
+        _activateEdition(normalizedEdition);
+      }
       return;
     }
 
@@ -69,7 +72,6 @@ class QuranNavigationDataSource {
     );
     if (bundledPayload != null) {
       _cacheEditionPayload(normalizedEdition, bundledPayload);
-      _activateEdition(normalizedEdition);
     } else {
       final fallbackPayload = await _loadBestAvailablePayload(
         normalizedEdition,
@@ -366,6 +368,8 @@ class QuranNavigationDataSource {
     required MushafEdition excludeEdition,
   }) async {
     for (final edition in MushafEdition.values) {
+      if (edition == excludeEdition) continue;
+      if (_bundledNavigationAssetPathForEdition(edition).isEmpty) continue;
       if (!forceRefresh &&
           _surahsByEdition.containsKey(edition) &&
           _juzsByEdition.containsKey(edition)) {
@@ -394,8 +398,14 @@ class QuranNavigationDataSource {
     }
 
     try {
+      if (assetPath == _legacyNavigationAssetPath) {
+        final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+        if (!manifest.listAssets().contains(assetPath)) return null;
+      }
       final payload = await rootBundle.loadString(assetPath);
-      final decoded = await compute(_decodeNavigationPayload, payload);
+      final decoded = assetPath == 'assets/quran_pages/quran_page_insights.json'
+          ? await compute(_decodeNavigationInsights, payload)
+          : await compute(_decodeNavigationPayload, payload);
       _decodedPayloadCache[assetPath] = decoded;
       return decoded;
     } catch (_) {
@@ -423,6 +433,18 @@ class QuranNavigationDataSource {
         return '';
     }
   }
+}
+
+// Navigation needs only page numbers and Juz boundaries, not the full verse text.
+Map<String, dynamic> _decodeNavigationInsights(String responseBody) {
+  final payload = _decodeNavigationPayload(responseBody);
+  return {
+    'chapters': payload['chapters'],
+    'pages': [
+      for (final page in (payload['pages'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>())
+        {'pageNumber': page['pageNumber'], 'juzNumbers': page['juzNumbers']},
+    ],
+  };
 }
 
 Map<String, dynamic> _decodeNavigationPayload(String responseBody) {

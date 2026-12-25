@@ -154,6 +154,8 @@ class PrayerReminderService extends ChangeNotifier {
     return updateSettings(settings.copyWith(enabled: value));
   }
   Future<void> _apply() async {
+    _eventCacheKey = null;
+    _eventsByHorizon.clear();
     _calculate();
     if (settings.location == null || (!isAndroid && !_anyReminders)) { await _platform.cancel(); currentEvent = null; _status = await _platform.status(); return; }
     _status = await _platform.configure({...settings.toJson(), 'profileId': _profileId,
@@ -168,8 +170,18 @@ class PrayerReminderService extends ChangeNotifier {
     _notBefore = DateTime.now().toUtc();
     await _apply();
   });
+  Object? _eventCacheKey;
+  final _eventsByHorizon = <int, List<PrayerEvent>>{};
+
   List<PrayerEvent> _allEventsAround(DateTime instant, {int forwardDays = 2}) {
     final day = PrayerCalculator.dateInZone(instant, settings);
+    final key = (day, settings, _profileId, _worship);
+    if (_eventCacheKey != key) {
+      _eventsByHorizon.clear();
+      _eventCacheKey = key;
+    }
+    final cached = _eventsByHorizon[forwardDays];
+    if (cached != null) return cached;
     final events = <PrayerEvent>[
       if (settings.enabled) ...PrayerCalculator.eventsAround(settings, instant, forwardDays: forwardDays),
       for (var offset = -1; offset <= forwardDays; offset++)
@@ -180,6 +192,7 @@ class PrayerReminderService extends ChangeNotifier {
     final adhanInstants = events.where((e) => e.kind == 'adhan' && e.sound != 'silent').map((e) => e.atUtc).toSet();
     events.removeWhere((e) => e.kind == 'worship' && adhanInstants.contains(e.atUtc));
     events.sort((a, b) => a.atUtc.compareTo(b.atUtc));
+    _eventsByHorizon[forwardDays] = events;
     return events;
   }
   void _calculate() {

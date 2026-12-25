@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_localization.dart';
 import '../../../../app/reader_messages.dart';
+import '../../data/services/quran_offline_pack_service.dart';
 import '../../domain/models/quran_asset_pack_download.dart';
 import '../../domain/models/reader_settings.dart';
 import '../controllers/quran_reader_controller.dart';
@@ -78,31 +79,42 @@ class QuranAssetPacksScreen extends StatelessWidget {
         FilledButton(onPressed: () async { await preview; if (dialog.mounted) Navigator.pop(dialog, true); }, child: Text(tr(dialog, 'Download')))],
     ));
     if (proceed != true || !context.mounted) return;
+    await downloadEdition(context, controller, edition,
+        repair: controller.isOfflinePackDownloaded(edition));
+  }
+
+  static Future<void> downloadEdition(BuildContext context,
+      QuranReaderController controller, MushafEdition edition, {bool repair = false}) async {
+    if (controller.isOfflinePackDownloading(edition) ||
+        (!repair && controller.isMushafEditionStoredOffline(edition))) return;
     try {
-      await controller.downloadOfflineEditionPack(edition, repair: controller.isOfflinePackDownloaded(edition));
+      await controller.downloadOfflineEditionPack(edition, repair: repair);
       if (!context.mounted) return;
-      if (!controller.isOfflinePackDownloaded(edition) ||
-          controller.isOfflinePackPaused(edition) ||
-          controller.isOfflinePackDownloading(edition)) {
-        return;
+      if (controller.isOfflinePackDownloading(edition)) return;
+      if (controller.isOfflinePackPaused(edition)) {
+        throw StateError('Download paused.');
+      }
+      if (!controller.isOfflinePackDownloaded(edition)) {
+        throw StateError('Edition was not saved.');
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(ReaderMessages.of(context).editionReadyOffline(tr(context, edition.label)))),
       );
     } catch (error) {
       if (!context.mounted) return;
+      final message = _downloadErrorMessage(error);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr(context, _downloadErrorMessage(error))),
-          action: _downloadErrorMessage(error).startsWith('Download paused') || _downloadErrorMessage(error) == 'Download cancelled.' ? null
-              : SnackBarAction(label: tr(context, 'Retry'), onPressed: () => unawaited(_downloadPack(context, edition)))),
+        SnackBar(content: Text(tr(context, message)),
+          action: message.startsWith('Download paused') || message == 'Download cancelled.' ? null
+              : SnackBarAction(label: tr(context, 'Retry'), onPressed: () => unawaited(downloadEdition(context, controller, edition, repair: repair)))),
       );
     }
   }
 
-  String _downloadErrorMessage(Object error) {
+  static String _downloadErrorMessage(Object error) {
     final message = error.toString().toLowerCase();
+    if (message.contains('background download')) return 'Background download in progress.';
     if (message.contains('quota') || message.contains('no space') || message.contains('disk full')) return 'Not enough storage. Free some space, then retry the download.';
-    if (message.contains('checksum') || message.contains('archive') || message.contains('corrupt') || message.contains('invalid zip')) return 'The downloaded pack could not be verified. Retry to repair it.';
     if (message.contains('paused')) return 'Download paused. Saved data is kept for resume.';
     if (message.contains('wi-fi-only')) return 'Wi-Fi-only downloads are enabled. Connect to Wi-Fi to continue.';
     if (message.contains('cancelled') ||
@@ -206,6 +218,88 @@ class QuranAssetPacksScreen extends StatelessWidget {
   }
 }
 
+class _BackgroundEditions extends StatefulWidget {
+  const _BackgroundEditions({required this.controller});
+  final QuranReaderController controller;
+  @override
+  State<_BackgroundEditions> createState() => _BackgroundEditionsState();
+}
+
+class _BackgroundEditionsState extends State<_BackgroundEditions> {
+  final _states = <String, String>{};
+  Timer? _poll;
+  bool _busy = false;
+  List<QuranZipAssetPack> get _packs => MushafEdition.values
+      .map(widget.controller.zipPackForEdition).whereType<QuranZipAssetPack>()
+      .where(QuranOfflinePackService.supportsBackgroundZip).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh({QuranZipAssetPack? selected, String action = 'status'}) async {
+    if (_busy) return;
+    _busy = true;
+    _poll?.cancel();
+    try {
+      for (final pack in _packs) {
+        if (!mounted) return;
+        final state = await QuranOfflinePackService.backgroundZip(pack,
+            pack.url == selected?.url ? action : 'status');
+        if (!mounted) return;
+        _states[pack.url] = state;
+        if (state == 'ready' && ModalRoute.of(context)?.isCurrent == true &&
+            !widget.controller.hasActiveOfflinePackDownloads &&
+            !widget.controller.isMushafEditionStoredOffline(pack.edition)) {
+          await QuranAssetPacksScreen.downloadEdition(context, widget.controller, pack.edition);
+          if (!mounted) return;
+          _states[pack.url] = await QuranOfflinePackService.backgroundZip(pack, 'status');
+        }
+      }
+    } finally {
+      _busy = false;
+      if (mounted) {
+        setState(() {});
+        if (_states.containsValue('waiting')) {
+          _poll = Timer(const Duration(seconds: 4), _refresh);
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final packs = _packs.where((p) => !widget.controller.isMushafEditionStoredOffline(p.edition) ||
+        const ['waiting', 'ready'].contains(_states[p.url])).toList();
+    if (packs.isEmpty) return const SizedBox.shrink();
+    return ExpansionTile(title: Text(tr(context, 'Background downloads · Wi-Fi')),
+      onExpansionChanged: (open) { if (open) _refresh(); },
+      children: [
+        Text(tr(context, 'Android downloads the ZIP. Open Asset Packs again to verify and install it.')),
+        for (final pack in packs) Builder(builder: (context) {
+          final state = _states[pack.url];
+          final active = state == 'waiting' || state == 'ready';
+          return ListTile(title: Text(tr(context, pack.edition.label)),
+            subtitle: Text(tr(context, state == 'waiting' ? 'Background download in progress.'
+                : state == 'ready' ? 'Ready' : state == 'failed' || state == 'error'
+                    ? 'Download failed. Please try again.' : 'Download')),
+            trailing: IconButton(tooltip: tr(context, active ? 'Cancel' : 'Download'),
+              icon: Icon(active ? Icons.cancel_outlined : Icons.download_outlined),
+              onPressed: widget.controller.isOfflinePackDownloading(pack.edition) ? null :
+                () => _refresh(selected: pack, action: active ? 'clear' : 'start')));
+        }),
+      ]);
+  }
+}
+
 class _AssetPackList extends StatefulWidget {
   const _AssetPackList({
     required this.controller,
@@ -227,6 +321,27 @@ class _AssetPackListState extends State<_AssetPackList> {
   static const Duration _minimumRefreshGap = Duration(milliseconds: 120);
 
   Timer? _refreshTimer;
+  final _samples = <MushafEdition, (DateTime, int)>{};
+  String? _progressText(MushafEdition edition, QuranPackTransferProgress? transfer, QuranPartialAssetPack? partial) {
+    final label = _transferLabel(transfer, partial);
+    if (transfer == null || transfer.phase != QuranPackTransferPhase.downloading) {
+      _samples.remove(edition);
+      return label;
+    }
+    final now = DateTime.now();
+    final bytes = transfer.receivedBytes;
+    final start = _samples.putIfAbsent(edition, () => (now, bytes));
+    final elapsed = now.difference(start.$1).inMilliseconds;
+    if (bytes < start.$2 || elapsed < 0) _samples[edition] = (now, bytes);
+    if (elapsed < 1000 || bytes <= start.$2) return label;
+    final rate = ((bytes - start.$2) * 1000 / elapsed).round();
+    if (rate <= 0) return label;
+    final total = transfer.totalBytes;
+    final speed = '${_formatPackBytes(rate)}/s';
+    if (total == null || total <= bytes) return '$label · $speed';
+    final seconds = ((total - bytes) / rate).ceil();
+    return '$label · $speed · ≈ ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
   DateTime _lastRefreshAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -294,7 +409,11 @@ class _AssetPackListState extends State<_AssetPackList> {
         if (index == 0) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: _DownloadStorageCard(controller: widget.controller),
+            child: Column(children: [
+              _DownloadStorageCard(controller: widget.controller),
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                _BackgroundEditions(controller: widget.controller),
+            ]),
           );
         }
         if (showCancelAll && index == 1) {
@@ -317,10 +436,9 @@ class _AssetPackListState extends State<_AssetPackList> {
         final partial = widget.controller.partialOfflinePackForEdition(edition);
         final transfer = widget.controller.transferProgressForEdition(edition);
         final isBuiltIn = widget.controller.isBundledPackForEdition(edition);
-        final canDownload =
-            widget.controller.hasDownloadablePackForEdition(edition) &&
-                !isDownloading &&
-                !isBuiltIn;
+        final canDownload = !isDownloading && (isBuiltIn
+            ? kIsWeb && !isReady
+            : widget.controller.hasDownloadablePackForEdition(edition));
         final canDelete = isReady && !isBuiltIn && !isDownloading;
         final progress = widget.controller.offlinePackProgressForEdition(
           edition,
@@ -333,7 +451,7 @@ class _AssetPackListState extends State<_AssetPackList> {
               }
             : isPaused ? 'Paused'
             : isBuiltIn
-                ? kIsWeb ? 'Bundled edition · Browser cache required' : 'Built-in · Available offline'
+                ? kIsWeb ? (isReady ? 'Available offline' : 'Bundled edition · Browser cache required') : 'Built-in · Available offline'
                 : isReady
                     ? 'Available offline'
                 : 'Not downloaded';
@@ -350,7 +468,7 @@ class _AssetPackListState extends State<_AssetPackList> {
               isPaused: isPaused,
               isReady: isReady,
               restartRequired: partial?.canResume == false,
-              transferLabel: _transferLabel(transfer, partial),
+              transferLabel: _progressText(edition, transfer, partial),
               onDownload: isDownloading
                   ? () => widget.controller.pauseOfflineEditionPackDownload(edition)
                   : canDownload ? () async {
@@ -363,7 +481,11 @@ class _AssetPackListState extends State<_AssetPackList> {
                         ));
                         if (repair != true || !context.mounted) return;
                       }
-                      await widget.onDownload(context, edition);
+                      if (isBuiltIn && kIsWeb) {
+                        await QuranAssetPacksScreen.downloadEdition(context, widget.controller, edition);
+                      } else {
+                        await widget.onDownload(context, edition);
+                      }
                     } : null,
               onCancelDownload: isDownloading
                   ? () => widget.controller.cancelOfflineEditionPackDownload(edition)
@@ -470,6 +592,12 @@ class _AssetPackTile extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (isReady && !isDownloading && !isPaused && onDownload != null)
+                  IconButton(
+                    tooltip: tr(context, 'Repair offline edition?'),
+                    onPressed: onDownload,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 IconButton(
                   tooltip: tr(context, 'Delete pack'),
                   onPressed: ReaderAnalyticsService.instance.action('quran_asset_packs_screen.on_pressed_3', onDelete),
@@ -502,6 +630,7 @@ class _AssetPackTile extends StatelessWidget {
                 ),
               ),
             ],
+            if (isDownloading || isPaused || (!isReady && onDownload != null)) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -511,9 +640,9 @@ class _AssetPackTile extends StatelessWidget {
                     icon: Icon(
                       isDownloading
                           ? Icons.pause_rounded
-                          : isPaused ? Icons.play_arrow_rounded : isReady ? Icons.build_outlined : Icons.download_rounded,
+                          : isPaused ? Icons.play_arrow_rounded : Icons.download_rounded,
                     ),
-                    label: Text(tr(context, isDownloading ? 'Pause' : isPaused ? (restartRequired ? 'Restart' : 'Resume') : isReady ? 'Repair' : 'Download')),
+                    label: Text(tr(context, isDownloading ? 'Pause' : isPaused ? (restartRequired ? 'Restart' : 'Resume') : 'Download')),
                   ),
                 ),
                 if (onCancelDownload != null) ...[
@@ -526,6 +655,7 @@ class _AssetPackTile extends StatelessWidget {
                 ],
               ],
             ),
+            ],
           ],
         ),
       ),
@@ -630,9 +760,15 @@ class _DownloadStorageCard extends StatelessWidget {
           Text(tr(context, 'Downloaded pages open automatically without internet.'),
             style: theme.textTheme.bodySmall),
           const SizedBox(height: 8),
-          Text(tr(context, info == null ? tr(context, 'Checking storage…') :
-            tr(context, 'Downloaded files: {size}', args: {'size': _formatPackBytes(info.totalBytes)}))),
-          if (info != null) ...[
+          if (info == null)
+            Text(tr(context, 'Checking storage…'))
+          else if (kIsWeb) ...[
+            if (usage != null && usage > 0)
+              Text(tr(context, 'Site storage used: about {size}', args: {'size': _formatPackBytes(usage)})),
+            if (info.installedBytes > 0)
+              Text(tr(context, 'Extra editions: {size}', args: {'size': _formatPackBytes(info.installedBytes)})),
+          ] else ...[
+            Text(tr(context, 'Downloaded files: {size}', args: {'size': _formatPackBytes(info.totalBytes)})),
             Text(tr(context, 'Quran pages: {size}', args: {'size': _formatPackBytes(info.installedBytes)})),
             Text(tr(context, 'Temporary ZIP cache: {size}', args: {'size': _formatPackBytes(info.archiveBytes)})),
             if (info.archiveBytes > 0) OutlinedButton.icon(

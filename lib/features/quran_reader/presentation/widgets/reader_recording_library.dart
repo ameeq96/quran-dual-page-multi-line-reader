@@ -310,11 +310,14 @@ class _ReaderRecordingLibraryScreenState
                 })),
                 const SizedBox(height: 12),
                 Wrap(spacing: 10, runSpacing: 8, children: [
-                  OutlinedButton.icon(
-                      onPressed:
-                          ReaderAnalyticsService.instance.action('reader_recording_library.run', _store.busy ? null : () => _run(_store.refresh)),
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: Text(tr(context, 'Refresh'))),
+                  Tooltip(
+                    message: tr(context, 'Refresh'),
+                    excludeFromSemantics: true,
+                    child: IconButton(
+                        onPressed:
+                            ReaderAnalyticsService.instance.action('reader_recording_library.run', _store.busy ? null : () => _run(_store.refresh)),
+                        icon: Icon(Icons.refresh_rounded, semanticLabel: tr(context, 'Refresh')),),
+                  ),
                   FilledButton.tonalIcon(
                       onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.run_2', _store.busy || _selected.length != 2
                           ? null
@@ -325,10 +328,13 @@ class _ReaderRecordingLibraryScreenState
                       icon: const Icon(Icons.compare_arrows_rounded),
                       label: Text(tr(context, 'Compare selected recordings'))),
                   if (_store.playingId != null)
-                    OutlinedButton.icon(
-                        onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_6', _store.stopPlayback),
-                        icon: const Icon(Icons.stop_rounded),
-                        label: Text(tr(context, 'Stop playback'))),
+                    Tooltip(
+                      message: tr(context, 'Stop playback'),
+                      excludeFromSemantics: true,
+                      child: IconButton(
+                          onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.on_pressed_6', _store.stopPlayback),
+                          icon: Icon(Icons.stop_rounded, semanticLabel: tr(context, 'Stop playback')),),
+                    ),
                 ]),
                 const SizedBox(height: 8),
                 Text(tr(context,
@@ -385,13 +391,16 @@ class _ReaderRecordingLibraryScreenState
                                   '${TimeOfDay.fromDateTime(recording.createdAt.toLocal()).format(context)} · '
                                   '${(recording.durationMillis / 1000).toStringAsFixed(1)} s'),
                               Wrap(spacing: 10, children: [
-                                TextButton.icon(
-                                    onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.run_3', _store.busy
-                                        ? null
-                                        : () => _run(
-                                            () => _store.play(recording.id))),
-                                    icon: const Icon(Icons.play_arrow_rounded),
-                                    label: Text(tr(context, 'Play recording'))),
+                                Tooltip(
+                                  message: tr(context, 'Play recording'),
+                                  excludeFromSemantics: true,
+                                  child: IconButton.filledTonal(
+                                      onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.run_3', _store.busy
+                                          ? null
+                                          : () => _run(
+                                              () => _store.play(recording.id))),
+                                      icon: Icon(Icons.play_arrow_rounded, semanticLabel: tr(context, 'Play recording')),),
+                                ),
                                 TextButton.icon(
                                     onPressed: ReaderAnalyticsService.instance.action('reader_recording_library.delete', _store.busy
                                         ? null

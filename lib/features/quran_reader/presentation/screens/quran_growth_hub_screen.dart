@@ -62,7 +62,16 @@ class _QuranGrowthHubScreenState extends State<QuranGrowthHubScreen> with Single
 
   Widget _readingTimeCard(BuildContext context) {
     final time = controller.readingTime;
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final now = DateTime.now();
+    final today = now.toIso8601String().substring(0, 10);
+    String report(int days) {
+      final start = DateTime(now.year, now.month, now.day - days + 1).toIso8601String().substring(0, 10);
+      final entries = time.entries.where((e) => e.key.compareTo(start) >= 0 &&
+          e.key.compareTo(today) <= 0 && e.value > 0);
+      final ms = entries.fold<int>(0, (total, e) => total + e.value);
+      return tr(context, 'Last {days} days · {active} active · {minutes} min',
+          args: {'days': days, 'active': entries.length, 'minutes': ms ~/ 60000});
+    }
     final seconds = (time[today] ?? 0) ~/ 1000;
     final dates = time.keys.toList()..sort((a, b) => b.compareTo(a));
     return Padding(padding: const EdgeInsets.only(bottom: 16), child: _HubCard(
@@ -72,6 +81,9 @@ class _QuranGrowthHubScreenState extends State<QuranGrowthHubScreen> with Single
         Text(tr(context, 'Today: {minutes} min {seconds} sec',
           args: {'minutes': seconds ~/ 60, 'seconds': seconds % 60}),
           style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(report(7)),
+        Text(report(30)),
         const SizedBox(height: 8),
         Text(tr(context, 'Time with the Quran reader open. Pauses when you leave the reader or background the app.')),
         for (final date in dates.where((date) => date != today).take(6))

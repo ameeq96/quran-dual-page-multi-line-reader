@@ -209,6 +209,7 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
           final targetPosition = (audio.positionMillis + (target == 'seekBack' ? -10000 : 10000)).clamp(0,audio.durationMillis);
           await controller.seekAudio(targetPosition / audio.durationMillis); return true;
         case 'listenJuz':
+          if (_tab == 1) return false;
           if (intent.number == null || intent.number! < 1 || intent.number! > 30) return false;
           await controller.playSelectedJuz(intent.number!); return true;
         case 'selectReciter':
@@ -260,10 +261,10 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
     if (target == 'edition') {
       final spoken = ReaderVoiceCommands.normalize(intent.query ?? '');
       final query = spoken.contains('kanzul') || spoken.contains('کنز') || spoken.contains('کنز') ? 'kanzul' : RegExp(r'\d+').firstMatch(spoken)?.group(0) ?? spoken;
-      final matches = controller.availableImageEditions.where((e) =>
+      final matches = _homeEditions.where((e) =>
         query == 'kanzul' ? e == MushafEdition.kanzulIman : e.label.startsWith('$query ')).toList();
       if (matches.length != 1) return false;
-      await controller.selectMushafEdition(matches.single); return true;
+      await _chooseEdition(matches.single); return controller.settings.mushafEdition == matches.single;
     }
     final featureActions = <String, Future<dynamic> Function()>{
       'listeningTools': () => _openListeningTools(),
@@ -625,6 +626,42 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
     buildReaderPageRoute<void>(builder: (_) => ReaderUtilitiesScreen(controller: controller, initialTab: initialTab,
       onOpenPage: (page) => _openReaderAtPage(context, page))));
 
+  Set<MushafEdition> get _homeEditions => {
+    MushafEdition.lines10, MushafEdition.lines13, MushafEdition.lines14,
+    MushafEdition.lines15, MushafEdition.lines16, MushafEdition.lines17,
+    MushafEdition.kanzulIman, ...controller.availableImageEditions,
+  };
+
+  MushafEdition? _pendingEdition;
+
+  Future<void> _chooseEdition(MushafEdition edition) async {
+    if (_pendingEdition == edition) return;
+    setState(() => _pendingEdition = edition);
+    try {
+      await controller.selectMushafEdition(edition);
+      if (!mounted || _pendingEdition != edition) return;
+      if (controller.settings.mushafEdition != edition) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context,
+          'Connect to the internet, or download this Quran edition from Asset Packs for offline reading.'))));
+      }
+    } finally {
+      if (mounted && _pendingEdition == edition) setState(() => _pendingEdition = null);
+    }
+  }
+
+  Widget _editionChoices(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+    for (final edition in _homeEditions)
+      ChoiceChip(
+        label: Text(tr(context, edition.label)),
+        avatar: _pendingEdition == edition ? const SizedBox.square(
+          dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+        selected: controller.settings.mushafEdition == edition,
+        onSelected: ReaderAnalyticsService.instance.change('quran_home_screen.select_mushaf_edition', (selected) {
+          if (selected) _chooseEdition(edition);
+        }),
+      ),
+  ]);
+
   Widget _quran(BuildContext context) {
     final chapter = controller.currentChapterSummary;
     final chapterName = chapter == null ? tr(context, 'The Holy Quran') :
@@ -642,6 +679,9 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
         ]) Padding(padding: const EdgeInsets.only(bottom: 16), child: FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
           onPressed: action.$3, icon: Icon(action.$2), label: Text(tr(context, action.$1)))),
+        Text(tr(context, 'Quran edition'), style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        _editionChoices(context),
       ]);
     }
     return _page(context, 'The Holy Quran', [
@@ -657,21 +697,10 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
               const SizedBox(height: 6),
               Text('${tr(context, controller.settings.mushafEdition.label)} · ${tr(context, 'Page ${controller.currentPageNumber}')}')],
           ))]))),
-          if (controller.availableImageEditions.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(tr(context, 'Quran edition'), style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final edition in controller.availableImageEditions)
-                ChoiceChip(
-                  label: Text(tr(context, edition.label)),
-                  selected: controller.settings.mushafEdition == edition,
-                  onSelected: ReaderAnalyticsService.instance.change('quran_home_screen.select_mushaf_edition', (selected) {
-                    if (selected) controller.selectMushafEdition(edition);
-                  }),
-                ),
-            ]),
-          ],
+          const SizedBox(height: 16),
+          Text(tr(context, 'Quran edition'), style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          _editionChoices(context),
           const SizedBox(height: 20),
           FilledButton.icon(key: const ValueKey('continue-reading'),
             onPressed: ReaderAnalyticsService.instance.action('quran_home_screen.open_reader_2', () => _openReader(context)), icon: const Icon(Icons.play_arrow_rounded),
@@ -780,7 +809,7 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
               else switch (index) {
                 0 => _quran(context),
                 1 => controller.isAudioEnabled
-                  ? ReaderAudioContent(controller: controller, showHandle: false, voiceActive: _tab == 1)
+                  ? ReaderAudioContent(controller: controller, showHandle: false, voiceActive: _tab == 1, surahOnly: true)
                   : Center(child: Text(tr(context, 'Recitation is not available right now.'))),
                 2 => _prayer(context),
                 _ => _more(context),

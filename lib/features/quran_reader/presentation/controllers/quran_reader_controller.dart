@@ -5,9 +5,11 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:just_audio/just_audio.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../core/services/browser_file_store.dart';
 import '../../../../core/services/system_ui_service.dart';
 import '../../../../core/services/reader_download_policy.dart';
 import '../../../../core/services/reader_browser_reminder_service.dart';
@@ -898,7 +900,39 @@ class QuranReaderController extends ChangeNotifier {
     }).toList(growable: false);
   }
 
+  bool _bundledWebCacheReady = false;
+  StreamSubscription<void>? _scanCacheSubscription;
+  int _scanCacheCheck = 0;
+
+  Future<void> _verifyBundledWebCache() async {
+    final check = ++_scanCacheCheck;
+    var ready = false;
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final scans = manifest.listAssets().where((path) =>
+          path.startsWith('assets/asset_packs/') && RegExp(r'\.(webp|png|jpe?g)$', caseSensitive: false).hasMatch(path));
+      ready = await BrowserFileStore.instance.hasCachedScans(scans);
+    } catch (_) {
+      // Private browsing can block cache access.
+    }
+    if (_isDisposed || check != _scanCacheCheck || ready == _bundledWebCacheReady) return;
+    _bundledWebCacheReady = ready;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> cacheBundledScanBatch() async {
+    final batch = await BrowserFileStore.instance.cacheBundledQuranBatch();
+    _scanCacheCheck++;
+    final ready = batch['state'] == 'ready';
+    if (!_isDisposed && ready != _bundledWebCacheReady) {
+      _bundledWebCacheReady = ready;
+      notifyListeners();
+    }
+    return batch;
+  }
+
   bool isOfflinePackDownloaded(MushafEdition edition) {
+    if (kIsWeb && isBundledPackForEdition(edition)) return _bundledWebCacheReady;
     return _downloadedOfflineEditions.contains(edition);
   }
 
@@ -907,7 +941,7 @@ class QuranReaderController extends ChangeNotifier {
   }
 
   bool isMushafEditionStoredOffline(MushafEdition edition) {
-    return isBundledPackForEdition(edition) || isOfflinePackDownloaded(edition);
+    return (!kIsWeb && isBundledPackForEdition(edition)) || isOfflinePackDownloaded(edition);
   }
 
   bool isOfflinePackDownloading(MushafEdition edition) {
@@ -1069,7 +1103,11 @@ class QuranReaderController extends ChangeNotifier {
     int? preferredReciterId;
 
     try {
-      await _downloadPolicy.initialize();
+      final launch = _repository.loadLaunchState();
+      await Future.wait<void>([
+        launch.then<void>((_) {}),
+        _downloadPolicy.initialize(),
+      ]);
       _downloadNetworkSubscription ??= _downloadPolicy.allowedChanges.listen(
         (allowed) {
           if (!allowed && !_isDisposed) {
@@ -1080,7 +1118,7 @@ class QuranReaderController extends ChangeNotifier {
         },
         onError: (Object _) { unawaited(refreshDownloadPolicy()); },
       );
-      final launchState = await _repository.loadLaunchState();
+      final launchState = await launch;
       final aiSettingsFuture = _preferences.loadAiSettings();
       final dailyTargetPagesFuture = _repository.loadDailyTargetPages();
       final dailyProgressStateFuture = _repository.loadDailyProgressState(
@@ -1106,6 +1144,10 @@ class QuranReaderController extends ChangeNotifier {
       _aiSettingsNotifier.value = _aiSettings;
       await _repository.setMushafEdition(_settings.mushafEdition);
       await _refreshOfflinePackAvailability();
+      if (kIsWeb && !_isDisposed) {
+        _scanCacheSubscription ??= BrowserFileStore.instance.scanCacheChecks.listen((_) => unawaited(_verifyBundledWebCache()));
+        unawaited(_verifyBundledWebCache());
+      }
       _currentPageNumber = launchState.initialPageNumber;
       _pageNotifier.value = _currentPageNumber;
       _controlsVisible = !_settings.fullscreenReading;
@@ -1127,6 +1169,9 @@ class QuranReaderController extends ChangeNotifier {
       _surahRevisions = await _preferences.loadSurahRevisions();
       _rebuildContentCaches();
       preferredReciterId = await _repository.loadPreferredReciterId();
+      if (preferredReciterId == QuranAudioService.kanzulIman.id) {
+        _previousQariId = await _preferences.loadPreviousQariId();
+      }
       final audioChapterId = await _repository.loadAudioChapterId();
       _savedAudioPositionMillis = await _repository.loadAudioPositionMillis();
       final repeatEnabled = await _repository.loadAudioRepeatEnabled();
@@ -1171,6 +1216,31 @@ class QuranReaderController extends ChangeNotifier {
     }
 
     unawaited(_warmAudioBootstrap(preferredReciterId));
+    if (!_isDisposed) unawaited(_syncHomeEditions());
+  }
+
+  Future<void>? _editionRefresh;
+
+  Future<void> _syncHomeEditions({bool retry = false}) {
+    return _editionRefresh ??= _refreshHomeEditions(retry)
+        .whenComplete(() => _editionRefresh = null);
+  }
+
+  Future<void> _refreshHomeEditions(bool retry) async {
+    final generation = _syncContextGeneration;
+    try {
+      final config = await _repository.refreshHomeEditions(retry: retry);
+      if (config == null || _isDisposed || generation != _syncContextGeneration) return;
+      _adminConfig = config;
+      await _applyAdminEditionVisibilityRules();
+      if (_isDisposed || generation != _syncContextGeneration) return;
+      _rebuildNavigationCaches();
+      _refreshCurrentCaches();
+      _publishContentChange(localChange: false);
+      notifyListeners();
+    } catch (_) {
+      // Keep bundled and downloaded pages available while offline.
+    }
   }
 
   QuranSpread spreadAt(int spreadIndex) {
@@ -1488,6 +1558,10 @@ class QuranReaderController extends ChangeNotifier {
     int revisionDays = 7,
     int minutesPerDay = 10,
   }) async {
+    if (!const {QuranAiTool.smartSearch, QuranAiTool.revisionPlan,
+        QuranAiTool.recitationFollow, QuranAiTool.hifzCoach}.contains(tool)) {
+      throw const FormatException('See Kanzul Iman and Sirat-ul-Jinan at https://www.dawateislami.net/quran');
+    }
     if (tool != QuranAiTool.smartSearch) {
       return _runCanonicalStudyTool(tool,
         userInput: userInput,
@@ -1498,148 +1572,12 @@ class QuranReaderController extends ChangeNotifier {
         minutesPerDay: minutesPerDay,
       );
     }
-    if (tool == QuranAiTool.smartSearch) {
-      await _repository.warmSupplementalContent();
-    }
-    final context = await _buildCurrentAiPageContext(
-      forSearch: tool == QuranAiTool.smartSearch,
-    );
-    QuranAiToolResult? groundedActions;
-    var groundingContext = '';
-    final searchPassageKeys = <String>{};
-    if (tool == QuranAiTool.smartSearch ||
-        tool == QuranAiTool.bookmarkAssistant ||
-        tool == QuranAiTool.hifzCoach ||
-        tool == QuranAiTool.recitationFollow) {
-      Map<String, dynamic>? searchPlan;
-      if (await _aiFeatureService.needsSearchPlanning(userInput)) {
-        final planned = await _adminAiProxyService.runTool(
-          baseUrl: adminSyncBaseUrl,
-          tool: QuranAiTool.smartSearch,
-          settings: _aiSettings,
-          context: context,
-          userInput: userInput,
-          groundingContext: await _aiFeatureService.searchPlanningContext(userInput),
-          searchPlanning: true,
-        );
-        if (planned == null) {
-          throw const QuranAdminAiException('Ollama returned no search plan.');
-        }
-        try {
-          var text = planned.output.trim();
-          if (text.startsWith('```')) {
-            final fenced = RegExp(r'^```(?:json)?\s*([\s\S]*?)\s*```$',
-                caseSensitive: false).firstMatch(text);
-            if (fenced == null) throw const FormatException('Invalid search plan.');
-            text = fenced[1]!;
-          }
-          final decoded = json.decode(text);
-          if (decoded is! Map<String, dynamic>) {
-            throw const FormatException('Invalid search plan.');
-          }
-          searchPlan = decoded;
-        } catch (_) {
-          throw const QuranAdminAiException(
-              'Ollama could not understand this search. Try a clearer question.');
-        }
-      }
-      groundedActions = await _aiFeatureService.searchQuranData(
-        settings: _aiSettings,
-        context: context,
-        userInput: userInput,
-        plan: searchPlan,
-        ayahSearch: searchAyahsLocal,
-      );
-      if (tool == QuranAiTool.smartSearch) {
-        final hits = groundedActions.searchResults
-            .where((hit) => hit.verseKey != null &&
-                RegExp(r'^\d{1,3}:\d{1,3}$').hasMatch(hit.verseKey!))
-            .take(12)
-            .toList(growable: false);
-        final passages = <String>[];
-        var passageLength = 0;
-        for (final hit in hits) {
-          final passage = 'Verse key: ${hit.verseKey}\n'
-              'Title: ${hit.title}\nVerified translation:\n${hit.snippet}';
-          if (passageLength + passage.length > 7200) continue;
-          passages.add(passage);
-          searchPassageKeys.add(hit.verseKey!);
-          passageLength += passage.length;
-        }
-        groundingContext = passages.isEmpty
-            ? 'Verified query-specific Quran lookup: no verified Ayah hits '
-                'were found in the local Quran data. Do not invent matching '
-                'references or treat the current page as a query match.'
-            : 'Verified query-specific Ayah translations from the bundled '
-                'Quran.com resources (English 84, Urdu 97). These are the '
-                'search results, not the currently open page. Rank only '
-                'these references for the query; the app displays their '
-                'original translations.\n\n${passages.join('\n\n')}';
-      }
-    }
-    final remoteResult = await _adminAiProxyService.runTool(
-      baseUrl: adminSyncBaseUrl,
-      tool: tool,
+    await _repository.warmSupplementalContent();
+    return _aiFeatureService.searchQuranData(
       settings: _aiSettings,
-      context: context,
+      context: await _buildCurrentAiPageContext(forSearch: true),
       userInput: userInput,
-      groundingContext: groundingContext,
-    );
-    if (remoteResult == null) {
-      throw const QuranAdminAiException('Ollama returned no answer.');
-    }
-    if (groundedActions == null) {
-      return remoteResult;
-    }
-    var output = remoteResult.output;
-    var searchResults = groundedActions.searchResults;
-    if (tool == QuranAiTool.smartSearch) {
-      try {
-        final decision = json.decode(remoteResult.output);
-        if (decision is! Map<String, dynamic> || decision.length != 1 ||
-            decision['matches'] is! List) {
-          throw const FormatException('Invalid search ranking.');
-        }
-        final keys = List<String>.from(decision['matches'] as List);
-        if (keys.length > searchPassageKeys.length ||
-            keys.toSet().length != keys.length ||
-            (searchPassageKeys.isNotEmpty && keys.isEmpty) ||
-            keys.any((key) => !searchPassageKeys.contains(key))) {
-          throw const FormatException('Unverified search references.');
-        }
-        final verifiedResults = {
-          for (final result in groundedActions.searchResults)
-            result.verseKey: result,
-        };
-        searchResults = keys.map((key) => verifiedResults[key]!).toList();
-      } catch (_) {
-        throw const QuranAdminAiException(
-            'Ollama returned an invalid Quran search ranking. Try again.');
-      }
-      final count = searchResults.length;
-      final english = count == 0
-          ? 'No matching Ayah was found. Try a clearer topic, word, or Surah:Ayah reference.'
-          : 'Found $count relevant Ayah${count == 1 ? '' : 's'}. The verified translations are shown below.';
-      final urdu = count == 0
-          ? 'کوئی متعلقہ آیت نہیں ملی۔ واضح موضوع، لفظ یا سورہ:آیت نمبر لکھ کر دوبارہ تلاش کریں۔'
-          : '$count متعلقہ آیات ملیں۔ مستند تراجم نیچے دیے گئے ہیں۔';
-      output = switch (_aiSettings.responseLanguage) {
-        AiResponseLanguage.english => english,
-        AiResponseLanguage.urdu => urdu,
-        AiResponseLanguage.bilingual => '$english\n\n$urdu',
-      };
-    }
-    return QuranAiToolResult(
-      tool: tool,
-      output: output,
-      sourceLabel: remoteResult.sourceLabel,
-      usedOnlineModel: remoteResult.usedOnlineModel,
-      searchResults: searchResults,
-      selectionLabel: groundedActions.selectionLabel,
-      sourceNotes: groundedActions.sourceNotes,
-      bookmarkSuggestion: groundedActions.bookmarkSuggestion,
-      matchedLineNumber: groundedActions.matchedLineNumber,
-      matchedLineText: groundedActions.matchedLineText,
+      ayahSearch: searchAyahsLocal,
     );
   }
 
@@ -1673,7 +1611,7 @@ class QuranReaderController extends ChangeNotifier {
     final passages = material.candidates.map((verse) =>
         'Verse key: ${verse.verseKey}\n'
         'Surah: ${verse.chapterName}\n'
-        'Verified translation:\n${verse.translationFor(_aiSettings.responseLanguage)}')
+        'Arabic:\n${verse.arabic}')
         .join('\n\n');
     if (passages.length > 7200) {
       throw const QuranAdminAiException(
@@ -2165,6 +2103,10 @@ class QuranReaderController extends ChangeNotifier {
     final context = _syncContextGeneration;
     final operation = _mushafEditionChanges.then<void>((_) async {
       if (_isDisposed || context != _syncContextGeneration) return;
+      if (!_repository.hasAssetsForEdition(edition)) {
+        await _syncHomeEditions(retry: true);
+        if (_isDisposed || context != _syncContextGeneration) return;
+      }
       await _selectMushafEdition(edition);
     });
     _mushafEditionChanges = operation.then<void>((_) {}, onError: (Object error, StackTrace stack) {});
@@ -2694,16 +2636,30 @@ class QuranReaderController extends ChangeNotifier {
     if (chapterId == null) {
       return null;
     }
-    for (final chapter in chapters) {
-      if (chapter.id == chapterId) {
-        return chapter;
-      }
+    return _repository.chapterSummaryForId(chapterId);
+  }
+
+  int? _previousQariId;
+  Future<void> setKanzulAudio(bool enabled) async {
+    final current = _audioState.selectedReciter;
+    if (enabled == (current?.id == QuranAudioService.kanzulIman.id)) return;
+    if (enabled && current != null) {
+      _previousQariId = current.id;
+      await _preferences.savePreviousQariId(current.id);
+      if (_isDisposed || _audioState.selectedReciter?.id != current.id) return;
     }
-    return null;
+    final next = enabled ? QuranAudioService.kanzulIman
+        : _resolveSelectedReciter(_previousQariId);
+    if (next != null) await selectReciter(next);
   }
 
   Future<void> selectReciter(QuranReciter reciter) async {
     if (_audioState.selectedReciter?.id == reciter.id) return;
+    if (reciter.id == QuranAudioService.kanzulIman.id ||
+        _audioState.selectedReciter?.id == QuranAudioService.kanzulIman.id) {
+      await stopAudio();
+      if (_isDisposed) return;
+    }
     final wasPlaying = _audioState.isPlaying;
     final generation = ++_audioLoadGeneration;
     _audioService.cancelPendingLoad();
@@ -2752,7 +2708,9 @@ class QuranReaderController extends ChangeNotifier {
 
   Future<void> playAudioBookmark({required int chapterId, required int reciterId, required int positionMillis}) async {
     final chapter = chapters.where((c) => c.id == chapterId).firstOrNull;
-    final reciter = reciters.where((r) => r.id == reciterId).firstOrNull;
+    final reciter = reciterId == QuranAudioService.kanzulIman.id
+        ? QuranAudioService.kanzulIman
+        : reciters.where((r) => r.id == reciterId).firstOrNull;
     if (chapter == null || reciter == null || positionMillis < 0 || positionMillis > 21600000) {
       throw const FormatException('The saved Surah or Qari is unavailable.');
     }
@@ -2760,7 +2718,10 @@ class QuranReaderController extends ChangeNotifier {
     var expected = _audioLoadGeneration + 1;
     await pauseAudio();
     if (_isDisposed || context != _syncContextGeneration || expected != _audioLoadGeneration) return;
-    expected += _audioState.selectedReciter?.id == reciter.id ? 0 : 1;
+    if (_audioState.selectedReciter?.id != reciter.id) {
+      expected += reciter.id == QuranAudioService.kanzulIman.id ||
+          _audioState.selectedReciter?.id == QuranAudioService.kanzulIman.id ? 2 : 1;
+    }
     await selectReciter(reciter);
     if (_isDisposed || context != _syncContextGeneration || expected != _audioLoadGeneration) return;
     expected += _audioState.currentChapterId == chapter.id && _audioState.currentSurahName == chapter.nameSimple ? 0 : 1;
@@ -2878,7 +2839,8 @@ class QuranReaderController extends ChangeNotifier {
         chapterName:(id)=>chapterForId(id)?.nameSimple ?? '$id',onChapterChanged:(id) {
           if (_isDisposed) return;
           _currentRecitationVerseKey=null;
-          _setAudioState(_audioState.copyWith(currentChapterId:id,currentSurahName:chapterForId(id)?.nameSimple,
+          _setAudioState(_audioState.copyWith(currentChapterId:id,
+            currentSurahName:reciter.id == QuranAudioService.kanzulIman.id ? 'Sipara $juz' : chapterForId(id)?.nameSimple,
             selectedReciter:reciter,positionMillis:0,isLoading:false,isBuffering:false,clearError:true));
         });
       if (_isDisposed || request!=_audioLoadGeneration) return;
@@ -3235,7 +3197,9 @@ class QuranReaderController extends ChangeNotifier {
 
     _positionSubscription = _audioService.positionStream.listen((position) {
       final millis = position.inMilliseconds;
-      final originalMillis = millis + (QuranJuzPlayback.forPlayer(_audioService)?.originalOffset.inMilliseconds ?? 0);
+      final juz = QuranJuzPlayback.forPlayer(_audioService);
+      final originalMillis = juz != null && _audioService.loadedReciterId == QuranAudioService.kanzulIman.id
+          ? 0 : millis + (juz?.originalOffset.inMilliseconds ?? 0);
       if (originalMillis != _savedAudioPositionMillis &&
           (!_readerSyncDirty || _syncPushGeneration == _localChangeGeneration)) {
         _markReaderSyncDirty();
@@ -3279,6 +3243,7 @@ class QuranReaderController extends ChangeNotifier {
   }
 
   QuranReciter? _resolveSelectedReciter(int? preferredReciterId) {
+    if (preferredReciterId == QuranAudioService.kanzulIman.id) return QuranAudioService.kanzulIman;
     if (_reciters.isEmpty) {
       return null;
     }
@@ -3526,6 +3491,7 @@ class QuranReaderController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _scanCacheSubscription?.cancel();
     _backupHistoryTimer?.cancel();
     for (final token in _offlinePackCancelTokens.values) {
       if (!token.isCancelled) token.cancel(QuranPackDownloadStop.pause);
@@ -4347,6 +4313,22 @@ class QuranReaderController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      if (kIsWeb && isBundledPackForEdition(edition)) {
+        while (!_isDisposed) {
+          if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+          final batch = await cacheBundledScanBatch();
+          if (_isDisposed) return;
+          if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+          if (batch['state'] == 'paused') throw StateError('Download paused.');
+          if (batch['state'] == 'ready') {
+            ReaderAnalyticsService.instance.technicalResult('scan_download', 'completed');
+            return;
+          }
+          _offlinePackProgress[edition] = (batch['completed'] as int) / (batch['total'] as int);
+          notifyListeners();
+        }
+        return;
+      }
       var lastProgress = 0.0;
       var lastProgressNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
       await _repository.downloadOfflinePack(

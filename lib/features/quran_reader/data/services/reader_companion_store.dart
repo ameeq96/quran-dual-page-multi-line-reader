@@ -60,6 +60,18 @@ class ReaderCompanionStore extends ChangeNotifier {
         value['challenges'] is! List || value['challenges'].length > 20) {
       throw const FormatException('Reading tools data could not be read.');
     }
+    final reviews = value['replays'];
+    if (reviews != null && (reviews is! Map || reviews.length > 6236 ||
+        reviews.entries.any((e) => e.key is! String || !validReference(e.key) ||
+            e.value is! int || e.value < 1 || e.value > 9999))) {
+      throw const FormatException('Invalid practice record.');
+    }
+    final family = value['familyJuz'];
+    if (family != null && (family is! Map || family.length > 30 ||
+        family.entries.any((e) => !RegExp(r'^([1-9]|[12][0-9]|30)$').hasMatch(e.key) ||
+            e.value is! Map || !_name(e.value['name'], 40) || e.value['done'] is! bool))) {
+      throw const FormatException('Invalid Juz assignment.');
+    }
     final names = <String>{};
     for (final entry in (value['collections'] as Map).entries) {
       if (!_name(entry.key, 40) || !names.add((entry.key as String).toLowerCase()) || entry.value is! List ||
@@ -80,6 +92,23 @@ class ReaderCompanionStore extends ChangeNotifier {
     }
     return value;
   }
+  Map<String, int> get replays => Map<String, int>.from(_data['replays'] ?? {});
+  Future<void> recordReplay(String reference) => _change((data) {
+    final values = data['replays'] ??= <String, dynamic>{};
+    values[reference] = min<int>(9999, (values[reference] as int? ?? 0) + 1);
+  });
+  Future<void> clearReplay(String reference) => _change((data) => data['replays']?.remove(reference));
+
+  Map<String, dynamic> get familyJuz => Map<String, dynamic>.from(_data['familyJuz'] ?? {});
+  Future<void> assignJuz(int number, String name, {bool done = false}) => _change((data) {
+    final assignments = data['familyJuz'] ??= <String, dynamic>{};
+    if (name.trim().isEmpty) {
+      assignments.remove('$number');
+    } else {
+      assignments['$number'] = {'name': name.trim(), 'done': done};
+    }
+  });
+
   Future<SharedPreferences> get _prefs async => _injected ?? await SharedPreferences.getInstance();
   Future<Map<String, dynamic>> _read() async {
     final raw = (await _prefs).getString(_key);

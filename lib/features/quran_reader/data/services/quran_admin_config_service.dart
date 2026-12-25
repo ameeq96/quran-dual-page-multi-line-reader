@@ -24,6 +24,8 @@ class QuranAdminConfigService {
 
   ReaderAdminConfig _currentConfig = const ReaderAdminConfig.empty();
   String _currentBaseUrl = '';
+  Future<ReaderAdminConfig>? _launchRefresh;
+  Future<ReaderAdminConfig>? get launchRefresh => _launchRefresh;
 
   ReaderAdminConfig get currentConfig => _currentConfig;
   String get currentBaseUrl => _currentBaseUrl;
@@ -47,14 +49,14 @@ class QuranAdminConfigService {
       if (cachedConfig != null) {
         _currentBaseUrl = cachedBaseUrl;
         _currentConfig = cachedConfig;
-        unawaited(loadConfig(forceRefresh: true)
-            .catchError((Object _) => _currentConfig));
+        _launchRefresh = loadConfig(forceRefresh: true)
+            .catchError((Object _) => _currentConfig);
         return cachedConfig;
       }
       // First reading must not wait for slow or unavailable configuration hosts.
-      return loadConfig(forceRefresh: true)
-          .catchError((Object _) => _currentConfig)
-          .timeout(const Duration(milliseconds: 300),
+      _launchRefresh = loadConfig(forceRefresh: true)
+          .catchError((Object _) => _currentConfig);
+      return _launchRefresh!.timeout(const Duration(milliseconds: 300),
               onTimeout: () => _currentConfig);
     }
 

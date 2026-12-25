@@ -1,3 +1,4 @@
+// Reader controls and browser storage summary release: 2026-12-23.
 // Multilingual voice runtime release: 2026-12-06.
 'use strict';
 // First-reading startup and language onboarding release: 2026-11-29.
@@ -292,6 +293,16 @@ self.addEventListener('install', (event) => {
       const latestIndex = await fetch(new Request(indexUrl, { cache: 'no-cache' }));
       if (!latestIndex.ok || (await latestIndex.text()) !== html) {
         throw new Error('Reader version changed during offline setup.');
+      }
+      const textUrl = new URL('assets/assets/quran_pages/quran_text_by_page.json', baseUrl);
+      if (await cache.match(textUrl)) {
+        const fresh = await fetch(new Request(textUrl, { cache: 'reload' }));
+        if (!isCacheableResponse(fresh)) throw new Error('Arabic text refresh failed.');
+        const data = await fresh.clone().json();
+        const count = data.pages?.reduce((total, page) => total +
+          page.lines.reduce((n, line) => n + (line.text.match(/[\u0660-\u0669]+/g)?.length ?? 0), 0), 0);
+        if (data.pages?.length !== 604 || count !== 6236) throw new Error('Incomplete Arabic text.');
+        await cache.put(textUrl, fresh);
       }
       await activateLegacyReaderCache();
     } catch (error) {

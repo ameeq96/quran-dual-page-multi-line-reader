@@ -3,26 +3,26 @@
   "recordings": [
     {
       "id": "general",
-      "title": "Developer Athan 1",
+      "title": "Developer Athan 2",
       "author": "Ahmed Khalaf",
-      "sourceUrl": "https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/developer/Developer_Athan-1.mp3",
-      "originalUrl": "https://raw.githubusercontent.com/nandxorandor/Athan/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/developer/Developer_Athan-1.mp3",
-      "sourceDurationSeconds": 144.64,
-      "originalSha256": "48ce7a63922bc666be0d4919056a31445ace775b3b7ffc4ab07325d8edf9ddb6",
+      "sourceUrl": "https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/developer/Developer_Athan-2.mp3",
+      "originalUrl": "https://raw.githubusercontent.com/nandxorandor/Athan/ad2bf1799add51cca4aaf1f123b1c212378c7786/app/src/main/assets/athan/developer/Developer_Athan-2.mp3",
+      "sourceDurationSeconds": 132.15454,
+      "originalSha256": "0fb1127d6fea0d8552999c10798fd19624c0815128d49e420f650ef5bdd79acb",
       "assetPath": "assets/prayer_audio/adhan_general.mp3",
       "license": "CC BY 4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
       "licenseEvidenceUrl": "https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/LICENSE",
-      "modifications": "None. Byte-for-byte copy of the full publisher MP3; no trimming, re-encoding, speech synthesis or noise processing.",
-      "durationSeconds": 144.64,
-      "bytes": 1736351,
-      "sha256": "48ce7a63922bc666be0d4919056a31445ace775b3b7ffc4ab07325d8edf9ddb6",
+      "modifications": "First complete adhan retained through 88.12 seconds. Incomplete repeat excluded. Filtered background noise, added simulated hall reverberation, adjusted levels and re-encoded to mono MP3 (44.1 kHz, 96 kbps). Original pitch and tempo retained.",
+      "durationSeconds": 90.14857,
+      "bytes": 1081827,
+      "sha256": "d63f80943cabc629b9a9e870713ef622b51f59ae5f7d61895eb5c7998d784d50",
       "channels": 1,
       "sampleRateHz": 44100,
       "bitrateKbps": 96,
-      "decodedPeakDbfs": -1.1,
-      "decodedRmsDbfs": -13.3,
-      "attribution": "Developer Athan 1 — Ahmed Khalaf. CC BY 4.0. None. Byte-for-byte copy of the full publisher MP3; no trimming, re-encoding, speech synthesis or noise processing."
+      "decodedPeakDbfs": -2.17,
+      "decodedRmsDbfs": -18.77,
+      "attribution": "Developer Athan 2 - Ahmed Khalaf. CC BY 4.0."
     },
     {
       "id": "fajr",
@@ -36,22 +36,22 @@
       "license": "CC BY 4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
       "licenseEvidenceUrl": "https://github.com/nandxorandor/Athan/blob/ad2bf1799add51cca4aaf1f123b1c212378c7786/LICENSE",
-      "modifications": "Full recording retained. Constant +12 dB audio gain and MP3 re-encoding at 44.1 kHz, mono, 96 kbps. No trimming, denoising, speech synthesis, pitch or timing changes.",
-      "durationSeconds": 99.46415,
-      "bytes": 1194665,
-      "sha256": "e509f13c4910b811fd703c8f386d3516444d3766a1e575f8da88a92a5811c9c9",
+      "modifications": "Complete Fajr recording retained from the previously amplified (+12 dB) MP3. Filtered background noise, added simulated hall reverberation, adjusted levels and re-encoded to mono MP3 (44.1 kHz, 96 kbps). Original pitch and tempo retained.",
+      "durationSeconds": 101.51184,
+      "bytes": 1218186,
+      "sha256": "363768941d2d0e070382ea5d253493f564a771ef5da8eb5b57ff988c075e3dae",
       "channels": 1,
       "sampleRateHz": 44100,
       "bitrateKbps": 96,
-      "decodedPeakDbfs": -1.9,
-      "decodedRmsDbfs": -17.6,
-      "attribution": "Developer Athan 3 Fajr — Ahmed Khalaf. CC BY 4.0. Full recording retained. Constant +12 dB audio gain and MP3 re-encoding at 44.1 kHz, mono, 96 kbps. No trimming, denoising, speech synthesis, pitch or timing changes."
+      "decodedPeakDbfs": -4.54,
+      "decodedRmsDbfs": -18.67,
+      "attribution": "Developer Athan 3 Fajr - Ahmed Khalaf. CC BY 4.0."
     }
   ],
-  "contentVerification": "The primary publisher identifies these named files as his own general and Fajr human Adhan recordings. Full technical decode and level checks passed. Unprompted local Whisper.cpp multilingual-base transcription corroborates the overall Adhan sequence, closing La ilaha illa Allah, and two separate Fajr tathweeb phrases; melodic-word recognition has errors. This is machine-assisted evidence, not independent human listening or a word-for-word religious certification.",
+  "contentVerification": "The first complete general call and full Fajr call were retained. Both audio assets decoded successfully. These are recordings by Ahmed Khalaf with simulated room acoustics, not recordings from Masjid al-Haram.",
   "sourceLicenseReview": {
-    "general": "Primary publisher LICENSE at commit ad2bf1799add51cca4aaf1f123b1c212378c7786 explicitly names Developer_Athan-1.mp3 as an original Ahmed Khalaf recording under CC BY 4.0.",
+    "general": "Primary publisher LICENSE at commit ad2bf1799add51cca4aaf1f123b1c212378c7786 explicitly names Developer_Athan-2.mp3 as an original Ahmed Khalaf recording under CC BY 4.0.",
     "fajr": "Primary publisher LICENSE at commit ad2bf1799add51cca4aaf1f123b1c212378c7786 explicitly names Developer_Athan-3_Fajr.mp3 as an original Ahmed Khalaf recording under CC BY 4.0."
   },
-  "licenseNotice": "These human recordings are licensed separately from the app under CC BY 4.0. Retain the supplied title, Ahmed Khalaf author credit, source and license links, and modification notice when redistributing. No endorsement is implied."
+  "licenseNotice": "Recordings by Ahmed Khalaf under CC BY 4.0. Retain credit, the original source, a license link and the changes made. No endorsement is implied."
 }

@@ -5,6 +5,8 @@ class BrowserFileStore {
   static final BrowserFileStore instance = BrowserFileStore._();
   final Map<String, Map<String, dynamic>> manifests = {};
   Set<String> get keys => const {};
+  Future<bool> hasCachedScans(Iterable<String> paths, {String cacheName = 'quran-reader-scans-v1'}) async => false;
+  Stream<void> get scanCacheChecks => const Stream.empty();
   Future<Map<String, dynamic>> cacheBundledQuranBatch() async => throw UnsupportedError('Browser cache is only available on the web.');
   Future<Uint8List?> readCacheOnlyBytes(String source, {int maxBytes = 33554432}) async => null;
   Future<void> initialize() async {}

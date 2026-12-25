@@ -202,15 +202,13 @@ class _ReaderMushafToolsScreenState extends State<ReaderMushafToolsScreen> {
         for (final item in [(verse:a,marks:differences.left),(verse:b,marks:differences.right)]) ...[
           const Divider(height:28),Text('${item.verse.chapterName} ${item.verse.reference}',style:Theme.of(context).textTheme.titleMedium),
           _markedArabic(item.verse.arabic,item.marks),const SizedBox(height:12),
-          SelectableText(item.verse.english,textDirection:TextDirection.ltr),const SizedBox(height:12),
-          SelectableText(item.verse.urdu,textDirection:TextDirection.rtl),
         ],
         const SizedBox(height:12),Text(QuranStudyDataSource.translationNotice,style:Theme.of(context).textTheme.bodySmall),
       ]))),actions:[TextButton(onPressed:ReaderAnalyticsService.instance.action('reader_mushaf_tools_screen.on_pressed_7', ()=>Navigator.pop(context)),child:Text(_t('Close')))]));
   });
   Widget _pairs() => _pageView([
     Text(_t('My revision pairs'),style:Theme.of(context).textTheme.titleLarge),
-    Text(_t('Choose the two Ayahs you want to revise together. The original Arabic and bundled translations stay unchanged.')),
+    Text(_t('My revision pair')),
     const SizedBox(height:12),FilledButton.icon(onPressed:ReaderAnalyticsService.instance.action('reader_mushaf_tools_screen.add_pair', _busy ? null : _addPair),icon:const Icon(Icons.add),label:Text(_t('Add revision pair'))),
     for (final p in _tools.pairs) Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('${p['left']}  /  ${p['right']}',style:Theme.of(context).textTheme.titleMedium),

@@ -43,6 +43,7 @@ class ReaderZoomViewport extends StatefulWidget {
     required this.child,
     required this.onZoomChanged,
     this.rememberZoomKey,
+    this.rulerPage,
     this.visibilityListenable,
     this.isCurrent,
   });
@@ -50,6 +51,7 @@ class ReaderZoomViewport extends StatefulWidget {
   final Widget child;
   final ValueChanged<bool> onZoomChanged;
   final String? rememberZoomKey;
+  final String? rulerPage;
   final Listenable? visibilityListenable;
   final bool Function()? isCurrent;
 
@@ -84,8 +86,40 @@ class _ReaderZoomViewportState extends State<ReaderZoomViewport> {
     _ruler = _rulers.putIfAbsent(scope, () => ValueNotifier((enabled: false, position: .5, band: .07)));
     _ruler.addListener(_rulerChanged);
   }
+  String get _guideKey => ReaderProfileStore.keyFor('reader.lastGuide.${widget.rememberZoomKey}', _zoomProfile);
+  bool _adjustedGuide = false;
+  Future<void> _restoreGuide() async {
+    final page = widget.rulerPage;
+    if (page == null || !(widget.isCurrent?.call() ?? true)) return;
+    try {
+      final data = (await SharedPreferences.getInstance()).getStringList(_guideKey);
+      if (!mounted || _adjustedGuide || data == null || data.length != 3 || data.first != page ||
+          widget.rulerPage != page || !(widget.isCurrent?.call() ?? true)) return;
+      final position = double.tryParse(data[1]);
+      final band = double.tryParse(data[2]);
+      if (position != null && position >= .05 && position <= .95 && band != null && band >= .025 && band <= .25) {
+        _ruler.value = (enabled: true, position: position, band: band);
+      }
+    } catch (_) {}
+  }
+  Future<void> _saveGuide() async {
+    final page = widget.rulerPage;
+    if (page == null) return;
+    final value = _ruler.value;
+    final key = _guideKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (value.enabled) {
+        await prefs.setStringList(key, [page, '${value.position}', '${value.band}']);
+      } else {
+        await prefs.remove(key);
+      }
+    } catch (_) {}
+  }
   void _rulerChanged() { if (mounted) setState(() {}); }
-  Future<void> _showRuler() => showModalBottomSheet<void>(context: context,
+  Future<void> _showRuler() async {
+    _adjustedGuide = true;
+    await showModalBottomSheet<void>(context: context,
     showDragHandle: true, isScrollControlled: true,
     builder: (context) => SafeArea(child: SingleChildScrollView(child: Padding(
       padding: const EdgeInsets.all(20), child: ValueListenableBuilder(
@@ -101,6 +135,8 @@ class _ReaderZoomViewportState extends State<ReaderZoomViewport> {
               onChanged: ReaderAnalyticsService.instance.change('reader_zoom_viewport.on_changed_3', (band) => _ruler.value = (enabled: true, position: value.position, band: band))),
             Text(tr(context, 'A screen guide, not an Ayah marker. Your scan stays unchanged.')),
           ]))))));
+    if (mounted) await _saveGuide();
+  }
 
   @override
   void initState() {
@@ -111,6 +147,7 @@ class _ReaderZoomViewportState extends State<ReaderZoomViewport> {
     widget.visibilityListenable?.addListener(_reportCurrentZoom);
     _reportMagnifier();
     if (widget.rememberZoomKey != null) unawaited(_restoreZoom());
+    unawaited(_restoreGuide());
   }
 
   @override
@@ -295,12 +332,9 @@ class _ReaderZoomViewportState extends State<ReaderZoomViewport> {
         if (_isZoomed) IconButton(tooltip: tr(context, 'Reset zoom'),
           onPressed: ReaderAnalyticsService.instance.action('reader_zoom_viewport.on_pressed_4', () => _changeZoom(1)), icon: const Icon(Icons.center_focus_strong_outlined)),
       ];
-      return Flex(
-        direction: landscape ? Axis.horizontal : Axis.vertical,
-        children: [
-          Expanded(child: ReaderScanMagnifier(enabled: _magnifierEnabled,
-            isCurrent: widget.isCurrent, child: page)),
-          SizedBox(width: landscape ? null : constraints.maxWidth,
+      final scan = ReaderScanMagnifier(enabled: _magnifierEnabled,
+        isCurrent: widget.isCurrent, child: page);
+      final controls = SizedBox(width: landscape ? null : constraints.maxWidth,
           child: Card(elevation: 0, margin: const EdgeInsets.all(8),
             color: Theme.of(context).colorScheme.surface,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
@@ -328,11 +362,39 @@ class _ReaderZoomViewportState extends State<ReaderZoomViewport> {
                       borderRadius: BorderRadius.circular(12)),
                       child: Row(mainAxisSize: MainAxisSize.min, children: zoomControls)),
                   ])),
-          ))),
+          )));
+      if (!landscape) return Column(children: [Expanded(child: scan), controls]);
+      return CustomMultiChildLayout(
+        delegate: _CenteredSpreadLayout(Directionality.of(context)),
+        children: [
+          LayoutId(id: 'scan', child: scan),
+          LayoutId(id: 'controls', child: controls),
         ],
       );
     });
   }
+}
+
+class _CenteredSpreadLayout extends MultiChildLayoutDelegate {
+  _CenteredSpreadLayout(this.direction);
+  final TextDirection direction;
+
+  @override
+  void performLayout(Size size) {
+    final controls = layoutChild('controls', BoxConstraints(
+      maxWidth: size.width / 2, maxHeight: size.height,
+    ));
+    final side = controls.width;
+    layoutChild('scan', BoxConstraints.tight(Size(size.width - 2 * side, size.height)));
+    positionChild('scan', Offset(side, 0));
+    positionChild('controls', Offset(
+      direction == TextDirection.rtl ? 0 : size.width - side,
+      (size.height - controls.height) / 2,
+    ));
+  }
+
+  @override
+  bool shouldRelayout(_CenteredSpreadLayout oldDelegate) => direction != oldDelegate.direction;
 }
 
 class ReaderMagnifierPageLock extends StatefulWidget {

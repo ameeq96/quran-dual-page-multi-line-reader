@@ -1,4 +1,5 @@
 import 'reader_listening_tools_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -107,12 +108,21 @@ class QuranSettingsScreen extends StatelessWidget {
                             : (value) => ReaderAnalyticsService.instance.setEnabled(value))),
                         const SizedBox(height: 16),
                       ],
+                      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                        const _MetaInstallMeasurementSetting(),
                       Card(child: ListTile(minVerticalPadding: 16,
                         leading: const Icon(Icons.people_outline),
                         title: Text(tr(context, 'Profiles & backup')),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: ReaderAnalyticsService.instance.action('quran_settings_screen.on_tap_2', () => Navigator.of(context).push<void>(MaterialPageRoute(
                           builder: (_) => QuranGrowthHubScreen(controller: controller, initialTab: 4)))))),
+                      const SizedBox(height: 16),
+                      Card(child: ListTile(minVerticalPadding: 16, leading: const Icon(Icons.description_outlined),
+                        title: Text(MaterialLocalizations.of(context).licensesPageTitle),
+                        subtitle: const Text('Outfit · Work Sans · Noto Nastaliq Urdu · Noto Naskh Arabic'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => showLicensePage(context: context,
+                          applicationName: tr(context, 'Quran Pak 16 Line: Dual Page')))),
                       const SizedBox(height: 16),
                     ]),
                     brightnessPreview: settings.customBrightnessEnabled ? SizedBox(
@@ -152,5 +162,96 @@ class QuranSettingsScreen extends StatelessWidget {
         );
       },
     ));
+  }
+}
+
+class _MetaInstallMeasurementSetting extends StatefulWidget {
+  const _MetaInstallMeasurementSetting();
+
+  @override
+  State<_MetaInstallMeasurementSetting> createState() =>
+      _MetaInstallMeasurementSettingState();
+}
+
+class _MetaInstallMeasurementSettingState
+    extends State<_MetaInstallMeasurementSetting> {
+  static const _channel = MethodChannel(
+    'com.opplexify.quranpakdualpagereader/readerTools',
+  );
+
+  bool? _enabled;
+  bool _busy = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final enabled = await _channel.invokeMethod<bool>('metaInstallConsent');
+      if (mounted) setState(() => _enabled = enabled);
+    } on MissingPluginException {
+      // Unit tests and builds without the Android integration have no switch.
+    } on PlatformException {
+      if (mounted) setState(() => _enabled = null);
+    }
+  }
+
+  Future<void> _setEnabled(bool enabled) async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final applied = await _channel.invokeMethod<bool>(
+        'setMetaInstallConsent',
+        enabled,
+      );
+      if (mounted) setState(() => _enabled = applied);
+    } on PlatformException {
+      if (mounted) setState(() => _failed = true);
+    } on MissingPluginException {
+      if (mounted) setState(() => _enabled = null);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = _enabled;
+    if (enabled == null) return const SizedBox.shrink();
+    final (title, description, error) =
+        switch (Localizations.localeOf(context).languageCode) {
+      'ur' => (
+        'اختیاری انسٹال پیمائش',
+        'Meta کو ایپ کی تنصیب اور آلے کی بنیادی معلومات بھیجنے کی اجازت دیں تاکہ اشتہار کی کارکردگی ناپی جا سکے۔ تلاوت یا نماز کی سرگرمی نہیں بھیجی جاتی۔',
+        'آپ کی انتخابی ترتیب محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔',
+      ),
+      'ar' => (
+        'قياس التثبيت الاختياري',
+        'اسمح بمشاركة تثبيت التطبيق ومعلومات الجهاز الأساسية مع Meta لقياس الإعلانات. لا تتم مشاركة نشاط التلاوة أو الصلاة.',
+        'تعذر حفظ اختيارك. حاول مرة أخرى.',
+      ),
+      _ => (
+        'Optional install measurement',
+        'Share the app install and basic device information with Meta to measure ads. Reading and prayer activity are never sent.',
+        'Could not save your choice. Try again.',
+      ),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: SwitchListTile.adaptive(
+          title: Text(title),
+          subtitle: Text(_failed ? error : description),
+          value: enabled,
+          onChanged: _busy ? null : _setEnabled,
+        ),
+      ),
+    );
   }
 }

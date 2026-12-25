@@ -17,6 +17,9 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
+def metaInstallAppId = providers.gradleProperty("quranMetaAppId").orElse("").get().trim()
+def metaInstallClientToken = providers.gradleProperty("quranMetaClientToken").orElse("").get().trim()
+
 android {
     namespace = "com.opplexify.quranpakdualpagereader"
     compileSdk = flutter.compileSdkVersion
@@ -38,6 +41,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue "string", "reader_meta_install_app_id", metaInstallAppId
+        resValue "string", "reader_meta_install_client_token", metaInstallClientToken
     }
 
     signingConfigs {
@@ -64,6 +69,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.17.0'
+    implementation 'com.facebook.android:facebook-core:18.3.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
     implementation 'com.batoulapps.adhan:adhan:1.2.1'
     implementation 'com.google.android.play:review:2.0.2'

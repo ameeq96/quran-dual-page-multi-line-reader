@@ -61,11 +61,14 @@ class ReaderVoiceCommands extends ChangeNotifier {
   bool unrecognized = false;
   bool _disposed=false;
   static String normalize(String text) {
-    var value = text.toLowerCase().replaceAll(RegExp(r'[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06edـ]'), '');
-    const digits = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
-    for (var i = 0; i < digits.length; i++) { value = value.replaceAll(digits[i], '${i % 10}'); }
-    return value.replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ك', 'ک').replaceAll('ي', 'ی')
-      .replaceAll('ى', 'ی').replaceAll('ة', 'ه').replaceAll('ہ', 'ه')
+    var value = text.toLowerCase();
+    if (RegExp(r'[\u0600-\u06ff]').hasMatch(value)) {
+      value = value.replaceAll(RegExp(r'[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06edـ]'), '')
+        .replaceAllMapped(RegExp(r'[\u0660-\u0669\u06f0-\u06f9]'), (m) => (m[0]!.codeUnitAt(0) & 15).toString())
+        .replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ك', 'ک').replaceAll('ي', 'ی')
+        .replaceAll('ى', 'ی').replaceAll('ة', 'ه').replaceAll('ہ', 'ه');
+    }
+    return value
       .replaceAll(RegExp(r"[.!؟،۔؛,?؟:;\-–—'’]"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
@@ -251,14 +254,21 @@ class ReaderVoiceCommands extends ChangeNotifier {
       if(previous!=null) {
         if (previous._streaming) { previous._streaming = false; await previous._stream.stop(); } else { await previous._stopPlatform(); }
       }
+      String? pendingSpeech;
+      late void Function(String) receive;
       await _serial(() async {
         if(epoch!=_epoch || _disposed) return;
         _streaming = locale == 'auto' && _startPlatform == null;
         final start = _startPlatform ?? ((String language, void Function(String) result, void Function(String) error) =>
           _streaming ? _stream.start(result, error) : platform.startReaderVoice(language, result, error, useDeviceService: useDeviceService));
         var requestSequence = 0;
-        await start(locale,(text) async {
-          if(epoch!=_epoch || !listening || _disposed) return;
+        receive = (text) async {
+          if (epoch != _epoch || _disposed) return;
+          if (starting) {
+            if (text.trim().isNotEmpty) pendingSpeech = text;
+            return;
+          }
+          if (!listening) return;
           final heard = text.trim();
           _lastHeard = heard.substring(0, heard.length.clamp(0,400));
           notifyListeners();
@@ -282,13 +292,16 @@ class ReaderVoiceCommands extends ChangeNotifier {
           final signature='${command.key}:${normalize(text)}';
           if((_lastCommand==signature && _last!=null && now.difference(_last!)<const Duration(milliseconds:500))) return;
           _last=now; _lastCommand=signature; onCommand(command);
-        },(message) {
+        };
+        await start(locale, receive, (message) {
           if(epoch!=_epoch || _disposed) return;
           error=message; unawaited(stop());
         }).timeout(const Duration(seconds:60));
       });
       if(epoch!=_epoch || _disposed || !starting) return;
       starting=false; listening=true; notifyListeners();
+      if (pendingSpeech != null) receive(pendingSpeech!);
+      if (epoch != _epoch || _disposed || !listening) return;
       if (!_streaming && locale != 'auto') _limit=Timer(const Duration(minutes:5),()=>unawaited(stop()));
     } catch (_) {
       if(epoch!=_epoch || _disposed) return;

@@ -17,6 +17,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../../../../app/reader_messages.dart';
 
 import '../../../../app/app_theme.dart';
 import '../../../../core/services/system_ui_service.dart';
@@ -315,6 +316,14 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     _readingSessionTimer = Timer.periodic(const Duration(seconds: 1), (_) => _updateReadingSession());
     if (ReaderVolumeNavigation.supported) {
       ReaderVolumeNavigation.channel.setMethodCallHandler((call) async {
+        if (call.method == 'shakeBookmark') {
+          if (!_assistActive || !_shake || _touchLocked || ModalRoute.of(context)?.isCurrent != true ||
+              WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+              widget.controller.isCurrentPageBookmarked) return false;
+          await widget.controller.addBookmark();
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Bookmark saved'))));
+          return true;
+        }
         if (call.method != 'volumePage') throw MissingPluginException();
         if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
             WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
@@ -486,6 +495,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     if (ReaderVolumeNavigation.supported) {
       ReaderVolumeNavigation.enabled.removeListener(_syncVolumeNavigation);
       ReaderVolumeNavigation.channel.setMethodCallHandler(null);
+      if (_shake) unawaited(ReaderVolumeNavigation.channel.invokeMethod<bool>('shakeBookmark', false).catchError((_) => false));
       unawaited(ReaderVolumeNavigation.channel.invokeMethod<void>(
           'volumeNavigation', false).catchError((Object _) {}));
     }
@@ -827,6 +837,61 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       editionLabel: edition.label, pages: List<int>.unmodifiable(pages)));
   }
 
+  double _warmth = 0;
+  double _contrast = 1;
+  bool _turnEffect = false;
+  bool _shake = false;
+
+  Future<void> _comfort() async {
+    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, refresh) {
+        void change(VoidCallback action) {
+          if (!mounted || !context.mounted) return;
+          setState(action);
+          refresh(() {});
+        }
+        return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(tr(context, 'Reading comfort'), style: Theme.of(context).textTheme.titleLarge),
+            Text(tr(context, 'For this reading session')),
+            Text(tr(context, 'Warmth')),
+            Slider(value: _warmth, divisions: 10, label: '${(_warmth * 100).round()}%',
+              onChanged: (v) => change(() => _warmth = v)),
+            Text(tr(context, 'Contrast')),
+            Slider(value: _contrast, min: .8, max: 1.4, divisions: 12, label: '${(_contrast * 100).round()}%',
+              onChanged: (v) => change(() => _contrast = v)),
+            SwitchListTile(title: Text(tr(context, 'Page turn effect')), value: _turnEffect,
+              onChanged: (v) => change(() => _turnEffect = v)),
+            if (ReaderVolumeNavigation.supported)
+              SwitchListTile(title: Text(tr(context, 'Shake to bookmark')), value: _shake,
+                onChanged: (v) async {
+                  try {
+                    final active = await ReaderVolumeNavigation.channel.invokeMethod<bool>('shakeBookmark', v);
+                    if (mounted) setState(() => _shake = active == true);
+                    if (context.mounted) refresh(() {});
+                    if (v && active != true) throw StateError('Unavailable');
+                  } catch (_) {
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Unavailable'))));
+                  }
+                }),
+            TextButton(onPressed: () => change(() { _warmth = 0; _contrast = 1; _turnEffect = false; }),
+              child: Text(tr(context, 'Reset display'))),
+            FilledButton(onPressed: () => Navigator.pop(sheet), child: Text(tr(context, 'Done'))),
+          ])));
+      }));
+  }
+
+  Widget _filteredPage(Widget child) {
+    if (_warmth == 0 && _contrast == 1) return child;
+    final bias = 128 * (1 - _contrast);
+    return ColorFiltered(colorFilter: ColorFilter.matrix([
+      _contrast, 0, 0, 0, bias,
+      0, _contrast * (1 - .1 * _warmth), 0, 0, bias,
+      0, 0, _contrast * (1 - .32 * _warmth), 0, bias,
+      0, 0, 0, 1, 0,
+    ]), child: child);
+  }
+
   Future<void> _openManualPins() async {
     final controller = widget.controller;
     final candidates = MediaQuery.orientationOf(context) == Orientation.landscape
@@ -887,14 +952,15 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
 
   void _schedulePrefetchNearbyPages({bool force = false}) {
     _prefetchTimer?.cancel();
-    _prefetchTimer = Timer(
+    late final Timer request;
+    _prefetchTimer = request = Timer(
       force ? Duration.zero : const Duration(milliseconds: 110),
       () {
         if (!mounted) {
           return;
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) {
+          if (!mounted || request != _prefetchTimer) {
             return;
           }
           _prefetchNearbyPages(force: force);
@@ -940,7 +1006,8 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
         .toInt();
     final isPortrait = _pageController.hasClients;
     final webPrefetchKey = '${widget.controller.settings.mushafEdition.storageValue}|'
-            '${widget.controller.currentPage.assetPath}|$cacheWidth|$isPortrait';
+            '${widget.controller.currentPage.assetPath}|$cacheWidth|$isPortrait|'
+            '${widget.controller.settings.lowDataReading}';
     if (!force &&
         _lastPrefetchedPageNumber == currentPageNumber &&
         _lastPrefetchedLowMemoryMode == lowMemoryMode &&
@@ -1014,7 +1081,14 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     if (remaining.isEmpty) {
       return;
     }
+    final sourcePage = widget.controller.currentPageNumber;
+    final edition = widget.controller.settings.mushafEdition;
     _deferredPrefetchTimer = Timer(const Duration(milliseconds: 90), () {
+      if (!mounted || widget.controller.currentPageNumber != sourcePage ||
+          widget.controller.settings.mushafEdition != edition ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
       _precachePagesSequentially(remaining, cacheWidth: cacheWidth);
     });
   }
@@ -1024,7 +1098,11 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     return PopScope(canPop: !_touchLocked, onPopInvokedWithResult: (didPop, _) { if (!didPop && _touchLocked) setState(() => _touchLocked = false); },
       child: ReaderTouchGuard(locked: _touchLocked, onUnlock: () => setState(() => _touchLocked = false),
       audioControls: ValueListenableBuilder<ReaderAudioState>(valueListenable: widget.controller.audioListenable, builder: (context, audio, _) => audio.isPlaying || audio.isLoading
-        ? TextButton.icon(onPressed: widget.controller.stopAudio, icon: const Icon(Icons.stop_rounded), label: Text(tr(context, 'Stop'))) : const SizedBox.shrink()),
+        ? Tooltip(
+          message: tr(context, 'Stop'),
+          excludeFromSemantics: true,
+          child: IconButton(onPressed: widget.controller.stopAudio, icon: Icon(Icons.stop_rounded, semanticLabel: tr(context, 'Stop'))),
+        ) : const SizedBox.shrink()),
       child: ReaderAnalyticsScreen(name: 'quran_reader', child: AnimatedBuilder(animation:_voice,builder:(context,child)=>ReaderAssistScope(
       resetGeneration:_assistReset,controls:(context)=>[
         IconButton(tooltip: tr(context, 'Lock reading controls'), icon: const Icon(Icons.lock_outline_rounded), onPressed: () => setState(() => _touchLocked = true)),
@@ -1088,6 +1166,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                           return isPortrait
                               ? _PortraitPageReader(
                                   controller: _pageController,
+                                  turnEffect: _turnEffect,
                                   readerController: widget.controller,
                                   onZoomChanged: _setPortraitZoomActive,
                                   onPageChanged: ReaderAnalyticsService.instance.change('quran_reader_screen.set_current_page_number', (index) {
@@ -1099,6 +1178,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                 )
                               : _LandscapeSpreadReader(
                                   controller: _spreadController,
+                                  turnEffect: _turnEffect,
                                   readerController: widget.controller,
                                   onZoomChanged: _setLandscapeZoomActive,
                                   onPageChanged: ReaderAnalyticsService.instance.change('quran_reader_screen.set_current_spread_index', (index) {
@@ -1115,7 +1195,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                         valueListenable: zoomNotifier,
                         child: ValueListenableBuilder<int>(
                           valueListenable: widget.controller.pageListenable,
-                          child: readerViewport,
+                          child: _filteredPage(readerViewport),
                           builder: (context, page, child) => ReaderPageHifzCover(
                             pageKey: '${settings.mushafEdition.storageValue}-$page',
                             enabled: _pageHifzMode, child: child!),
@@ -1139,6 +1219,9 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                   !showControls &&
                                   !fullscreenReading &&
                                   !zoomActive;
+                              final insets = MediaQuery.paddingOf(context);
+                              final sideInset = isPortrait ? 0.0
+                                  : (insets.left > insets.right ? insets.left : insets.right);
                               final bodyTopPadding = !expandedReading && showAppBar
                                   ? (isPortrait
                                       ? (compactPortrait ? 2.0 : 4.0)
@@ -1174,6 +1257,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                             _openKanzulStudySheet,
                                         onOpenSettings: _openSettingsSheet,
                                         onOpenManualPins: _openManualPins,
+                                        onReadingComfort: _comfort,
                                         onOpenPageReport: settings.preferImageMode
                                             ? () => _openPageReport(context, isPortrait: isPortrait) : null,
                                         bottom: !fullscreenReading || !widget.controller.isMushafEditionStoredOffline(settings.mushafEdition)
@@ -1185,7 +1269,6 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                                 ),
                                                 child: _ReaderAvailabilityNotice(
                                                   controller: widget.controller,
-                                                  onOpenDownloads: _openDownloads,
                                                   embedded: true,
                                                 ),
                                               )
@@ -1204,7 +1287,6 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                       constraints: BoxConstraints(maxHeight: bodyConstraints.maxHeight * 0.4),
                                       child: SingleChildScrollView(child: _ReaderAvailabilityNotice(
                                       controller: widget.controller,
-                                      onOpenDownloads: _openDownloads,
                                     ))),
                                   Expanded(child: DecoratedBox(
                                   decoration: BoxDecoration(
@@ -1228,6 +1310,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                                       ),
                                       SafeArea(
                                         top: !showAppBar,
+                                        minimum: EdgeInsets.symmetric(horizontal: sideInset),
                                         bottom: true,
                                         child: Stack(
                                           children: [
@@ -1324,12 +1407,10 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
 class _ReaderAvailabilityNotice extends StatefulWidget {
   const _ReaderAvailabilityNotice({
     required this.controller,
-    required this.onOpenDownloads,
     this.embedded = false,
   });
 
   final QuranReaderController controller;
-  final VoidCallback onOpenDownloads;
   final bool embedded;
 
   @override
@@ -1342,6 +1423,21 @@ class _ReaderAvailabilityNoticeState extends State<_ReaderAvailabilityNotice>
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   bool? _connectionAvailable;
   int _connectionGeneration = 0;
+  final _starting = <MushafEdition>{};
+
+  Future<void> _download(MushafEdition edition) async {
+    final controller = widget.controller;
+    if (controller.settings.mushafEdition != edition ||
+        controller.isMushafEditionStoredOffline(edition) ||
+        controller.isOfflinePackDownloading(edition) ||
+        !_starting.add(edition)) return;
+    setState(() {});
+    try {
+      await QuranAssetPacksScreen.downloadEdition(context, controller, edition);
+    } finally {
+      if (mounted) setState(() => _starting.remove(edition));
+    }
+  }
 
   @override
   void initState() {
@@ -1394,6 +1490,9 @@ class _ReaderAvailabilityNoticeState extends State<_ReaderAvailabilityNotice>
         final controller = widget.controller;
         final edition = controller.settings.mushafEdition;
         final stored = controller.isMushafEditionStoredOffline(edition);
+        final downloading = !stored && (_starting.contains(edition) ||
+            controller.isOfflinePackDownloading(edition));
+        final progress = downloading ? controller.offlinePackProgressForEdition(edition) : 0.0;
         final disconnected = _connectionAvailable == false;
         final theme = Theme.of(context);
         final label = stored
@@ -1422,18 +1521,26 @@ class _ReaderAvailabilityNoticeState extends State<_ReaderAvailabilityNotice>
                         : theme.colorScheme.onPrimaryContainer),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text(tr(context, label),
+                Expanded(child: Text(downloading
+                    ? ReaderMessages.of(context).downloadingEdition(tr(context, edition.label),
+                        (progress * 100).floor().clamp(0, 99))
+                    : tr(context, label),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurface,
                     fontWeight: FontWeight.w600,
                   ))),
-                if (!stored)
+                if (downloading)
+                  SizedBox.square(dimension: 18, child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: progress > 0 ? progress : null,
+                  ))
+                else if (!stored)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: 12),
                     child: FilledButton.tonalIcon(
-                    onPressed: ReaderAnalyticsService.instance.action('quran_reader_screen.on_pressed_5', widget.onOpenDownloads),
+                    onPressed: ReaderAnalyticsService.instance.action('quran_reader_screen.on_pressed_5', () => _download(edition)),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1516,8 +1623,23 @@ class _DesktopPageNavigation extends StatelessWidget {
   }
 }
 
+Widget _turningPage(BuildContext context, PageController controller, int index, bool enabled, Widget child) {
+  if (!enabled || MediaQuery.disableAnimationsOf(context)) return child;
+  return AnimatedBuilder(animation: controller, child: child, builder: (context, page) {
+    if (controller.positions.length != 1 || !controller.position.hasContentDimensions) return page!;
+    final delta = ((controller.page ?? index.toDouble()) - index).clamp(-1.0, 1.0);
+    if (delta == 0) return page!;
+    final direction = controller.position.axisDirection == AxisDirection.left ? -1 : 1;
+    return Transform(alignment: delta * direction > 0 ? Alignment.centerRight : Alignment.centerLeft,
+      transform: Matrix4.identity()..setEntry(3, 2, .001)..rotateY(-delta * direction * .55),
+      child: page);
+  });
+}
+
 class _LandscapeSpreadReader extends StatelessWidget {
+  final bool turnEffect;
   const _LandscapeSpreadReader({
+    required this.turnEffect,
     required this.controller,
     required this.readerController,
     required this.onZoomChanged,
@@ -1544,9 +1666,10 @@ class _LandscapeSpreadReader extends StatelessWidget {
         onPageChanged: ReaderAnalyticsService.instance.change('quran_reader_screen.on_page_changed', onPageChanged),
         itemBuilder: (context, index) {
           final spread = readerController.spreadAt(index);
-          return ReaderZoomViewport(
+          return _turningPage(context, controller, index, turnEffect, ReaderZoomViewport(
             key: ValueKey('spread-$index'),
             rememberZoomKey: 'landscape',
+            rulerPage: '${readerController.settings.mushafEdition.storageValue}:$index',
             visibilityListenable: readerController.pageListenable,
             isCurrent: () => readerController.currentSpreadIndex == index,
             onZoomChanged: onZoomChanged,
@@ -1598,7 +1721,7 @@ class _LandscapeSpreadReader extends StatelessWidget {
                 spread.rightPage.number,
               ),
             ),
-          );
+          ));
         },
       )),
       ),
@@ -1607,7 +1730,9 @@ class _LandscapeSpreadReader extends StatelessWidget {
 }
 
 class _PortraitPageReader extends StatelessWidget {
+  final bool turnEffect;
   const _PortraitPageReader({
+    required this.turnEffect,
     required this.controller,
     required this.readerController,
     required this.onZoomChanged,
@@ -1637,9 +1762,10 @@ class _PortraitPageReader extends StatelessWidget {
             index + 1,
             isLeftPage: false,
           );
-          return ReaderZoomViewport(
+          return _turningPage(context, controller, index, turnEffect, ReaderZoomViewport(
             key: ValueKey('page-$index'),
             rememberZoomKey: 'portrait',
+            rulerPage: '${readerController.settings.mushafEdition.storageValue}:$index',
             visibilityListenable: readerController.pageListenable,
             isCurrent: () => readerController.currentPageViewIndex == index,
             onZoomChanged: onZoomChanged,
@@ -1661,7 +1787,7 @@ class _PortraitPageReader extends StatelessWidget {
               smartHifzLineCount:
                   readerController.smartHifzLineCountForPage(page.number),
             ),
-          );
+          ));
         },
       )),
       ),

@@ -25,6 +25,7 @@ enum ReaderMoreAction {
   pageStrip,
   compare,
   manualPins,
+  readingComfort,
   pageReport,
   kanzulStudy,
   settings,
@@ -46,6 +47,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onOpenKanzulStudy,
     required this.onOpenSettings,
     this.onOpenManualPins,
+    this.onReadingComfort,
     this.onOpenPageReport,
     this.onToggleFullscreen,
     this.onTogglePageHifz,
@@ -68,6 +70,7 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onOpenKanzulStudy;
   final VoidCallback onOpenSettings;
   final VoidCallback? onOpenManualPins;
+  final VoidCallback? onReadingComfort;
   final VoidCallback? onOpenPageReport;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onTogglePageHifz;
@@ -135,7 +138,6 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                     compact: compact,
                   ),
                 ),
-                const ReaderVoiceControlButton(),
                 SizedBox(width: compact ? 6 : 12),
                 if (size.width >= 600) ...[
                   Container(
@@ -320,6 +322,9 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                       case ReaderMoreAction.pageReport:
                         onOpenPageReport?.call();
                         break;
+                      case ReaderMoreAction.readingComfort:
+                        onReadingComfort?.call();
+                        break;
                       case ReaderMoreAction.manualPins:
                         onOpenManualPins?.call();
                         break;
@@ -405,6 +410,10 @@ class ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
                           ReaderLanguage.arabic => 'الإبلاغ عن مشكلة في الصفحة',
                           _ => 'Report a page problem',
                         }),
+                    ),
+                    if (onReadingComfort != null) PopupMenuItem(
+                      value: ReaderMoreAction.readingComfort,
+                      child: _MenuRow(icon: Icons.tonality_outlined, label: tr(context, 'Reading comfort')),
                     ),
                     if (onOpenManualPins != null) PopupMenuItem(
                       value: ReaderMoreAction.manualPins,

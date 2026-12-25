@@ -159,14 +159,28 @@ class QuranOfflinePackService {
         partialBytes: partial, editionBytes: Map.unmodifiable(editionBytes),
         browserUsageBytes: estimate['usage'], browserQuotaBytes: estimate['quota']);
     }
-    for (final edition in MushafEdition.values) {
+    Future<int> directoryBytes(Directory directory) async {
       var bytes = 0;
-      final directory = Directory(_editionDirectoryPath(edition));
-      if (await directory.exists()) {
-        await for (final file in directory.list(recursive: true, followLinks: false)) {
-          if (file is File) bytes += await file.length();
+      final batch = <File>[];
+      Future<void> countBatch() async {
+        final sizes = await Future.wait(batch.map((file) => file.length()));
+        for (final size in sizes) {
+          bytes += size;
         }
+        batch.clear();
       }
+      await for (final file in directory.list(recursive: true, followLinks: false)) {
+        if (file is! File) continue;
+        batch.add(file);
+        if (batch.length == 16) await countBatch();
+      }
+      if (batch.isNotEmpty) await countBatch();
+      return bytes;
+    }
+
+    for (final edition in MushafEdition.values) {
+      final directory = Directory(_editionDirectoryPath(edition));
+      final bytes = await directory.exists() ? await directoryBytes(directory) : 0;
       installed += bytes;
       editionBytes[edition] = bytes;
     }
@@ -177,9 +191,7 @@ class QuranOfflinePackService {
     }
     await for (final directory in _offlineRoot!.list(followLinks: false)) {
       if (directory is! Directory || !directory.uri.pathSegments.any((segment) => segment.startsWith('.incoming_'))) continue;
-      await for (final file in directory.list(recursive: true, followLinks: false)) {
-        if (file is File) partial += await file.length();
-      }
+      partial += await directoryBytes(directory);
     }
     return QuranPackStorageInfo(installedBytes: installed, archiveBytes: archives,
       partialBytes: partial, editionBytes: Map.unmodifiable(editionBytes));
@@ -197,9 +209,11 @@ class QuranOfflinePackService {
       }
       return Map.unmodifiable(entries);
     }
+    final registeredKeys = MushafEdition.values.map((edition) => edition.key).toSet();
     await for (final directory in _offlineRoot!.list(followLinks: false)) {
       if (directory is! Directory) continue;
       final key = directory.uri.pathSegments.where((part) => part.isNotEmpty).last;
+      if (registeredKeys.contains(key)) continue;
       if (!RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(key)) continue;
       await for (final versionDirectory in directory.list(followLinks: false)) {
         if (versionDirectory is! Directory) continue;
@@ -443,9 +457,9 @@ class QuranOfflinePackService {
         !await _resumableDownloads.matchesNativeArchive(archiveFile, zipPack, version)) {
       await _resumableDownloads.discardNativeArchive(archiveFile);
     }
-    final usedCachedArchive =
-        archiveFile.existsSync() && archiveFile.lengthSync() > 0;
-    if (!archiveFile.existsSync() || archiveFile.lengthSync() == 0) {
+    final archiveStat = await archiveFile.stat();
+    final usedCachedArchive = archiveStat.type == FileSystemEntityType.file && archiveStat.size > 0;
+    if (!usedCachedArchive) {
       await _downloadArchive(
         zipPack: zipPack,
         archiveFile: archiveFile,
@@ -690,7 +704,18 @@ class QuranOfflinePackService {
     }
   }
 
+  Future<Uint8List?> _verifiedPage(Future<Uint8List> Function() read) async {
+    try {
+      final bytes = await read();
+      await ReaderOfflineAuditService.verifyImage(bytes);
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<QuranDownloadedAssetPack> _downloadBrowserPagePack({
+    required bool repair,
     required MushafEdition edition,
     required ReaderRemoteAssetPack pack,
     required String assetsBaseUrl,
@@ -703,8 +728,9 @@ class QuranOfflinePackService {
     if (pages.isEmpty || assetsBaseUrl.trim().isEmpty) throw StateError('No remote pages are available.');
     final extension = pack.fileExtension.trim().isEmpty ? 'webp' : pack.fileExtension.toLowerCase();
     final existing = _readBrowserManifest(store.manifests[_browserManifestKey(edition)]);
-    if (existing != null && existing.sourceUrl == assetsBaseUrl && existing.version == pack.version &&
-        existing.folderName == pack.folderName && _downloadedPackHasUsableFiles(existing)) {
+    final sameSource = existing != null && existing.sourceUrl == assetsBaseUrl &&
+        existing.version == pack.version && existing.folderName == pack.folderName;
+    if (!repair && sameSource && _downloadedPackHasUsableFiles(existing)) {
       return existing;
     }
     final fingerprint = json.encode([assetsBaseUrl, pack.folderName, pack.version, extension, pages]);
@@ -727,11 +753,20 @@ class QuranOfflinePackService {
       for (final page in pages) {
         cancelToken?.throwIfCancellationRequested();
         if (!completed.contains(page)) {
-          final response = await _dio.get<List<int>>(pack.buildPageUrl(assetsBaseUrl, importedPageNumber: page),
-              options: Options(responseType: ResponseType.bytes), cancelToken: cancelToken);
-          final bytes = response.data;
-          if (bytes == null || bytes.isEmpty) throw StateError('Downloaded page is empty.');
-          await store.putBytes(_browserPageKey(edition, generation, page, extension), Uint8List.fromList(bytes),
+          Uint8List? bytes;
+          if (sameSource) {
+            final key = _browserPageKey(edition, existing.cacheGeneration ?? existing.version, page, extension);
+            if (store.urlFor(key) != null) bytes = await _verifiedPage(() => store.readBytes([key]));
+          }
+          if (bytes == null) {
+            final response = await _dio.get<List<int>>(pack.buildPageUrl(assetsBaseUrl, importedPageNumber: page),
+                options: Options(responseType: ResponseType.bytes), cancelToken: cancelToken);
+            if (response.data?.isNotEmpty != true) throw StateError('Downloaded page is empty.');
+            bytes = Uint8List.fromList(response.data!);
+            if (repair) await ReaderOfflineAuditService.verifyImage(bytes);
+          }
+          cancelToken?.throwIfCancellationRequested();
+          await store.putBytes(_browserPageKey(edition, generation, page, extension), bytes,
               extension == 'jpg' || extension == 'jpeg' ? 'image/jpeg' : 'image/$extension');
           completed.add(page);
           metadata['completedPages'] = completed.toList();
@@ -764,6 +799,7 @@ class QuranOfflinePackService {
   }
 
   Future<void> downloadEditionPack({
+    bool repair = false,
     required MushafEdition edition,
     required ReaderRemoteAssetPack pack,
     required String assetsBaseUrl,
@@ -776,6 +812,7 @@ class QuranOfflinePackService {
         zipPacks.where((item) => item.edition == edition).firstOrNull;
     if (zipPack != null) {
       await downloadEditionZipPack(
+        repair: repair,
         zipPack: zipPack,
         onProgress: onProgress,
         onTransferProgress: onTransferProgress,
@@ -785,6 +822,7 @@ class QuranOfflinePackService {
     }
 
     await _downloadRemotePagePack(
+      repair: repair,
       edition: edition,
       pack: pack,
       assetsBaseUrl: assetsBaseUrl,
@@ -795,6 +833,7 @@ class QuranOfflinePackService {
   }
 
   Future<QuranDownloadedAssetPack> _downloadRemotePagePack({
+    required bool repair,
     required MushafEdition edition,
     required ReaderRemoteAssetPack pack,
     required String assetsBaseUrl,
@@ -804,13 +843,14 @@ class QuranOfflinePackService {
   }) async {
     await initialize();
     if (kIsWeb) {
-      return _downloadBrowserPagePack(edition: edition, pack: pack, assetsBaseUrl: assetsBaseUrl,
+      return _downloadBrowserPagePack(repair: repair, edition: edition, pack: pack, assetsBaseUrl: assetsBaseUrl,
         onProgress: onProgress, onTransferProgress: onTransferProgress, cancelToken: cancelToken);
     }
     if (assetsBaseUrl.trim().isEmpty) throw StateError('No asset base URL is available for ${edition.label}.');
     final existing = _readManifest(File(_manifestPath(edition, pack.version)));
-    if (existing != null && existing.sourceUrl == assetsBaseUrl && existing.folderName == pack.folderName &&
-        existing.pageCount > 0 && _downloadedPackHasUsableFiles(existing)) {
+    final sameSource = existing != null && existing.sourceUrl == assetsBaseUrl &&
+        existing.version == pack.version && existing.folderName == pack.folderName;
+    if (!repair && sameSource && existing.pageCount > 0 && _downloadedPackHasUsableFiles(existing)) {
       onProgress?.call(1);
       return existing;
     }
@@ -829,10 +869,16 @@ class QuranOfflinePackService {
     final stagingDirectory = Directory('${_offlineRoot!.path}${Platform.pathSeparator}$name');
     await stagingDirectory.create(recursive: true);
     final completed = canReuse ? ((metadata?['completedPages'] as List?) ?? const []).whereType<int>().toSet() : <int>{};
-    completed.removeWhere((page) => !File('${stagingDirectory.path}${Platform.pathSeparator}${page.toString().padLeft(3, '0')}.$extension').existsSync());
     var received = 0;
-    for (final page in completed) {
-      received += await File('${stagingDirectory.path}${Platform.pathSeparator}${page.toString().padLeft(3, '0')}.$extension').length();
+    for (final page in completed.toList()) {
+      cancelToken?.throwIfCancellationRequested();
+      final file = File('${stagingDirectory.path}${Platform.pathSeparator}${page.toString().padLeft(3, '0')}.$extension');
+      final stat = await file.stat();
+      if (stat.type == FileSystemEntityType.file && stat.size > 0) {
+        received += stat.size;
+      } else {
+        completed.remove(page);
+      }
     }
     metadata = {'kind': 'pages', 'edition': edition.storageValue, 'sourceUrl': assetsBaseUrl,
       'sourceFingerprint': fingerprint, 'version': pack.version, 'stagingDirectoryName': name,
@@ -845,8 +891,17 @@ class QuranOfflinePackService {
         cancelToken?.throwIfCancellationRequested();
         if (!completed.contains(page)) {
           final destination = File('${stagingDirectory.path}${Platform.pathSeparator}${page.toString().padLeft(3, '0')}.$extension');
-          await _downloadRemotePage(url: pack.buildPageUrl(assetsBaseUrl, importedPageNumber: page),
-            destinationFile: destination, cancelToken: cancelToken);
+          final old = File(_pagePath(edition, pack, page));
+          final cached = sameSource && await old.exists() && await old.length() <= ReaderOfflineAuditService.maxImageBytes
+              ? await _verifiedPage(old.readAsBytes) : null;
+          cancelToken?.throwIfCancellationRequested();
+          if (cached != null) {
+            await destination.writeAsBytes(cached);
+          } else {
+            await _downloadRemotePage(url: pack.buildPageUrl(assetsBaseUrl, importedPageNumber: page),
+              destinationFile: destination, cancelToken: cancelToken);
+            if (repair) await ReaderOfflineAuditService.verifyImage(await destination.readAsBytes());
+          }
           completed.add(page);
           received += await destination.length();
           metadata['completedPages'] = completed.toList();
@@ -948,6 +1003,22 @@ class QuranOfflinePackService {
     }
   }
 
+  static bool supportsBackgroundZip(QuranZipAssetPack pack) =>
+      QuranAssetPackCatalogService.defaultPacks().any((item) =>
+          item.edition == pack.edition && item.url == pack.url);
+
+  static Future<String> backgroundZip(QuranZipAssetPack pack, String action) async {
+    if (kIsWeb || !Platform.isAndroid || !supportsBackgroundZip(pack)) return 'unsupported';
+    try {
+      return await const MethodChannel('com.opplexify.quranpakdualpagereader/readerTools')
+          .invokeMethod<String>('editionTransfer', {'url': pack.url, 'action': action}) ?? 'error';
+    } on MissingPluginException {
+      return 'unsupported';
+    } on PlatformException {
+      return 'error';
+    }
+  }
+
   Future<void> _downloadArchive({
     required QuranZipAssetPack zipPack,
     required File archiveFile,
@@ -955,6 +1026,23 @@ class QuranOfflinePackService {
     void Function(QuranPackTransferProgress)? onTransferProgress,
     CancelToken? cancelToken,
   }) async {
+    final source = await backgroundZip(zipPack, 'file');
+    if (source == 'waiting') throw StateError('Background download in progress.');
+    if (source.startsWith('/')) {
+      final temporary = File('${archiveFile.path}.incoming');
+      await archiveFile.parent.create(recursive: true);
+      try {
+        cancelToken?.throwIfCancellationRequested();
+        await File(source).copy(temporary.path);
+        cancelToken?.throwIfCancellationRequested();
+        await temporary.rename(archiveFile.path);
+        await backgroundZip(zipPack, 'clear');
+        onProgress(1);
+        return;
+      } finally {
+        if (await temporary.exists()) await temporary.delete();
+      }
+    }
     await _resumableDownloads.downloadNative(pack: zipPack, version: _versionForZipPack(zipPack),
       archive: archiveFile, cancelToken: cancelToken, onProgress: (value) {
         onProgress(value.progress);
@@ -972,7 +1060,9 @@ class QuranOfflinePackService {
     required void Function(double progress) onProgress,
     CancelToken? cancelToken,
   }) async {
-    final pageFiles = _findPageImageFiles(extractDirectory);
+    cancelToken?.throwIfCancellationRequested();
+    final pageFiles = await compute(_findPageImageFiles, extractDirectory);
+    cancelToken?.throwIfCancellationRequested();
     if (pageFiles.isEmpty) {
       throw StateError('ZIP for ${zipPack.title} did not contain page images.');
     }
@@ -1021,7 +1111,7 @@ class QuranOfflinePackService {
     return downloadedPack;
   }
 
-  Map<int, File> _findPageImageFiles(Directory extractDirectory) {
+  static Map<int, File> _findPageImageFiles(Directory extractDirectory) {
     final result = <int, File>{};
     final files = extractDirectory
         .listSync(recursive: true, followLinks: false)
@@ -1299,13 +1389,13 @@ class QuranOfflinePackService {
     return sanitized.isEmpty ? zipPack.key : sanitized;
   }
 
-  String _fileExtension(File file) {
+  static String _fileExtension(File file) {
     final name = file.uri.pathSegments.last;
     final dotIndex = name.lastIndexOf('.');
     return dotIndex <= 0 ? '' : name.substring(dotIndex + 1);
   }
 
-  int? _pageNumberFromFilename(String filename) {
+  static int? _pageNumberFromFilename(String filename) {
     final dotIndex = filename.lastIndexOf('.');
     final namePart = dotIndex <= 0 ? filename : filename.substring(0, dotIndex);
     final exact = int.tryParse(namePart);

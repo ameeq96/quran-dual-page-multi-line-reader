@@ -73,11 +73,6 @@ const worshipBedtimeReference = WorshipReference(
 const worshipQulsReference = WorshipReference(
   'Sunan Abi Dawud 5082',
   'https://sunnah.com/abudawud:5082',
-  note: WorshipText(
-    'Graded Hasan by Al-Albani on the source page.',
-    'اصل صفحے پر البانی نے حسن قرار دیا ہے۔',
-    'حسّنه الألباني كما في المصدر.',
-  ),
 );
 const worshipWuduReference = WorshipReference(
   'Sahih al-Bukhari 159',
@@ -88,8 +83,12 @@ const worshipPrayerReference = WorshipReference(
   'https://sunnah.com/bukhari:757',
 );
 const worshipFiqhReference = WorshipReference(
-  'IslamWeb, fatwa 449212 (school comparison)',
-  'https://islamweb.net/en/printfatwa.php?id=449212',
+  'Dawat-e-Islami · Method of Wudu (Hanafi)',
+  'https://data2.dawateislami.net/Data/Books/Download/en/pdf/2007/73-1.pdf',
+);
+const hanafiSalahReference = WorshipReference(
+  'Dawat-e-Islami · Method of Salah (Hanafi)',
+  'https://data2.dawateislami.net/Data/Books/Download/en/pdf/2006/71-1.pdf',
 );
 
 const _tasbih = WorshipText(
@@ -475,9 +474,9 @@ const worshipPrayerSteps = <WorshipGuideStep>[
 
 const worshipFiqhHeadNotes = <String, WorshipText>{
   'hanafi': WorshipText(
-    'Hanafi: the cited comparison states a minimum of one quarter of the head.',
-    'حنفی: مذکورہ تقابل کے مطابق کم از کم سر کے چوتھائی حصے کا مسح ہے۔',
-    'الحنفي: يذكر المصدر المقارن أن الحد الأدنى ربع الرأس.',
+    'Hanafi: wipe at least one quarter of the head. Wiping the entire head once is Sunnah.',
+    'حنفی فقہ میں کم از کم چوتھائی سر کا مسح فرض ہے۔ پورے سر کا ایک بار مسح سنت ہے۔',
+    'عند الحنفية يُفترض مسح ربع الرأس على الأقل، ويُسنّ مسح الرأس كله مرة واحدة.',
   ),
   'shafii': WorshipText(
     'Shafi‘i: the cited comparison states wiping a part of the head.',
@@ -495,3 +494,36 @@ const worshipFiqhHeadNotes = <String, WorshipText>{
     'الحنبلي: يذكر المصدر المقارن مسح الرأس كله.',
   ),
 };
+
+const hanafiPrayerDetails = <WorshipText>[
+  WorshipText(
+    'For two rak‘ahs prayed alone, check the time, purification, clothing and place. Cover the required parts of the body, face the Qiblah and intend the prayer in your heart.',
+    'تنہا دو رکعت پڑھنے کے لیے وقت، طہارت، کپڑوں اور جگہ کی پاکی کا خیال رکھیں۔ ستر ڈھانپیں، قبلہ رخ ہوں اور دل میں نماز کی نیت کریں۔',
+    'لصلاة ركعتين منفردًا تحقّق من الوقت والطهارة وطهارة الثوب والمكان، واستر العورة واستقبل القبلة وانوِ الصلاة بقلبك.',
+  ),
+  WorshipText(
+    'Raise your hands and say the opening takbir. Fold your hands, read Sana, seek refuge and say Bismillah. Recite Al-Fatihah, say Amin quietly, then recite a Surah. A follower behind an imam does not recite Al-Fatihah or a Surah in Hanafi practice.',
+    'ہاتھ اٹھا کر تکبیر تحریمہ کہیں، ہاتھ باندھ کر ثنا، تعوذ اور تسمیہ پڑھیں۔ سورۂ فاتحہ کے بعد آہستہ آمین کہیں اور سورت ملائیں۔ حنفی مقتدی امام کے پیچھے فاتحہ یا سورت نہیں پڑھتا۔',
+    'ارفع يديك وكبّر للإحرام ثم ضع اليمنى على اليسرى واقرأ الثناء والتعوذ والبسملة والفاتحة، وأمّن سرًّا ثم اقرأ سورة. عند الحنفية لا يقرأ المأموم الفاتحة ولا السورة خلف الإمام.',
+  ),
+  WorshipText(
+    'Say the takbir and bow. Let your body settle and recite the tasbih of ruku three times.',
+    'تکبیر کہتے ہوئے رکوع کریں، اطمینان سے ٹھہریں اور رکوع کی تسبیح تین بار پڑھیں۔',
+    'كبّر واركع واطمئن وسبّح تسبيح الركوع ثلاث مرات.',
+  ),
+  WorshipText(
+    'When praying alone, rise with tasmi‘ and say the tahmid standing upright. Pause before going into sajdah.',
+    'اکیلے نماز پڑھتے ہوئے تسمیع کہتے ہوئے اٹھیں اور سیدھے کھڑے ہو کر تحمید کہیں۔ سجدے سے پہلے اطمینان سے ٹھہریں۔',
+    'إذا صلّيت منفردًا فارفع من الركوع مع التسميع، واحمد الله قائمًا واطمئن قبل السجود.',
+  ),
+  WorshipText(
+    'Say the takbir and prostrate. Recite the tasbih of sajdah three times. Sit upright with takbir and pause, then perform a second sajdah in the same way.',
+    'تکبیر کہتے ہوئے سجدہ کریں اور تین بار سجدے کی تسبیح پڑھیں۔ تکبیر کے ساتھ سیدھے بیٹھ کر اطمینان کریں، پھر اسی طرح دوسرا سجدہ کریں۔',
+    'كبّر واسجد وسبّح تسبيح السجود ثلاث مرات، ثم كبّر واجلس مطمئنًّا، ثم اسجد السجدة الثانية كذلك.',
+  ),
+  WorshipText(
+    'Stand for the second rak‘ah. Begin with Bismillah, recite Al-Fatihah and a Surah, then repeat the bow, standing and both prostrations. Sit for Tashahhud, Durood Ibrahim and dua. End with salam to the right and left. See the full guide for other prayers and Witr.',
+    'دوسری رکعت کے لیے کھڑے ہوں۔ تسمیہ، فاتحہ اور سورت پڑھیں، پھر رکوع، قومہ اور دونوں سجدے کریں۔ بیٹھ کر تشہد، درودِ ابراہیمی اور دعا پڑھیں۔ دائیں پھر بائیں سلام پھیریں۔ دیگر نمازوں اور وتر کے لیے مکمل رہنما دیکھیں۔',
+    'قم للركعة الثانية واقرأ البسملة والفاتحة وسورة ثم اركع واعتدل واسجد سجدتين كما سبق. اجلس للتشهد والصلاة الإبراهيمية والدعاء ثم سلّم يمينًا ويسارًا. راجع الدليل المفصّل لبقية الصلوات والوتر.',
+  ),
+];

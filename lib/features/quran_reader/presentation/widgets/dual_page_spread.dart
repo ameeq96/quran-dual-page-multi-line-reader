@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/quran_constants.dart';
 import '../../domain/models/quran_spread.dart';
 import '../../domain/models/reader_settings.dart';
-import 'book_gutter.dart';
 import 'mushaf_page_widget.dart';
 
 class DualPageSpread extends StatelessWidget {
@@ -57,16 +56,13 @@ class DualPageSpread extends StatelessWidget {
         final availableWidth = math.max(0.0, constraints.maxWidth);
         final availableHeight = math.max(0.0, constraints.maxHeight);
         final fullscreen = settings.fullscreenReading;
-        final gutterWidth = math.max(
-          fullscreen ? 10.0 : 12.0,
-          math.min(fullscreen ? 18.0 : 22.0, availableWidth * 0.018),
-        );
+        final scanInset = fullscreen && referencePage.usesImage ? 8.0 : 0.0;
         final spreadHeight = math.min(
-          availableHeight,
-          (availableWidth - gutterWidth) / (pageAspectRatio * 2),
+          math.max(0.0, availableHeight - 2 * scanInset),
+          availableWidth / (pageAspectRatio * 2),
         );
         final pageWidth = spreadHeight * pageAspectRatio;
-        final spreadCanvasWidth = (pageWidth * 2) + gutterWidth;
+        final spreadCanvasWidth = pageWidth * 2;
         final theme = Theme.of(context);
 
         return SizedBox.expand(
@@ -140,59 +136,43 @@ class DualPageSpread extends StatelessWidget {
                       children: [
                         SizedBox(
                           width: pageWidth,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 0.5),
-                            child: spread.leftPage.number == 0
-                                ? const SizedBox.shrink()
-                                : MushafPageWidget(
-                                    page: spread.leftPage,
-                                    settings: settings,
-                                    showPageNumbers: settings.showPageNumbers,
-                                    smartHifzHiddenLines: leftSmartHifzHiddenLines,
-                                    smartHifzManualMaskAnchors:
-                                        leftSmartHifzManualMaskAnchors,
-                                    onSmartHifzManualMaskAnchorChanged:
-                                        onLeftSmartHifzManualMaskAnchorChanged,
-                                    smartHifzRevealed: leftSmartHifzRevealed,
-                                    smartHifzEdition: leftSmartHifzEdition,
-                                    smartHifzLineCount: leftSmartHifzLineCount,
-                                    alignment: Alignment.centerRight,
-                                    turnAmount: 0,
-                                  ),
-                          ),
+                          child: spread.leftPage.number == 0
+                              ? const SizedBox.shrink()
+                              : MushafPageWidget(
+                                  page: spread.leftPage,
+                                  settings: settings,
+                                  showPageNumbers: settings.showPageNumbers,
+                                  smartHifzHiddenLines: leftSmartHifzHiddenLines,
+                                  smartHifzManualMaskAnchors:
+                                      leftSmartHifzManualMaskAnchors,
+                                  onSmartHifzManualMaskAnchorChanged:
+                                      onLeftSmartHifzManualMaskAnchorChanged,
+                                  smartHifzRevealed: leftSmartHifzRevealed,
+                                  smartHifzEdition: leftSmartHifzEdition,
+                                  smartHifzLineCount: leftSmartHifzLineCount,
+                                  alignment: Alignment.centerRight,
+                                  turnAmount: 0,
+                                ),
                         ),
-                        SizedBox(width: gutterWidth),
                         SizedBox(
                           width: pageWidth,
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 0.5),
-                            child: MushafPageWidget(
-                              page: spread.rightPage,
-                              settings: settings,
-                              showPageNumbers: settings.showPageNumbers,
-                              smartHifzHiddenLines: rightSmartHifzHiddenLines,
-                              smartHifzManualMaskAnchors:
-                                  rightSmartHifzManualMaskAnchors,
-                              onSmartHifzManualMaskAnchorChanged:
-                                  onRightSmartHifzManualMaskAnchorChanged,
-                              smartHifzRevealed: rightSmartHifzRevealed,
-                              smartHifzEdition: rightSmartHifzEdition,
-                              smartHifzLineCount: rightSmartHifzLineCount,
-                              alignment: Alignment.centerLeft,
-                              turnAmount: 0,
-                            ),
+                          child: MushafPageWidget(
+                            page: spread.rightPage,
+                            settings: settings,
+                            showPageNumbers: settings.showPageNumbers,
+                            smartHifzHiddenLines: rightSmartHifzHiddenLines,
+                            smartHifzManualMaskAnchors:
+                                rightSmartHifzManualMaskAnchors,
+                            onSmartHifzManualMaskAnchorChanged:
+                                onRightSmartHifzManualMaskAnchorChanged,
+                            smartHifzRevealed: rightSmartHifzRevealed,
+                            smartHifzEdition: rightSmartHifzEdition,
+                            smartHifzLineCount: rightSmartHifzLineCount,
+                            alignment: Alignment.centerLeft,
+                            turnAmount: 0,
                           ),
                         ),
                       ],
-                    ),
-                    IgnorePointer(
-                      child: SizedBox(
-                        height: double.infinity,
-                        child: BookGutter(
-                          width: gutterWidth,
-                          lowMemoryMode: settings.lowMemoryMode,
-                        ),
-                      ),
                     ),
                   ],
                 ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_zoom_viewport.dart';
 import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_page_strip_sheet.dart';
@@ -38,6 +39,7 @@ import 'package:my_flutter_app/features/quran_reader/presentation/screens/quran_
 import 'package:my_flutter_app/features/quran_reader/presentation/screens/quran_growth_hub_screen.dart';
 import 'package:my_flutter_app/features/quran_reader/presentation/screens/quran_onboarding_screen.dart';
 import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_app_bar.dart';
+import 'package:my_flutter_app/features/quran_reader/presentation/widgets/reader_voice_assistant.dart';
 import 'package:my_flutter_app/core/storage/reader_profile_store.dart';
 import 'package:my_flutter_app/features/quran_reader/data/services/reader_interruption_service.dart';
 
@@ -398,6 +400,35 @@ void main() {
     }
   });
 
+  testWidgets('reader downloads only the selected edition once without opening packs', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() => ReaderLocalization.instance.setLanguage(ReaderLanguage.english));
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = _DownloadUxController();
+    await tester.pumpWidget(ReaderLocalizationScope(localization: ReaderLocalization.instance,
+      child: MaterialApp(theme: AppTheme.light(), home: QuranReaderScreen(controller: controller))));
+    await tester.pumpAndSettle();
+    final button = find.text('Download');
+    await tester.tap(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(controller.requests, [MushafEdition.lines13]);
+    expect(find.textContaining('42%'), findsOneWidget);
+    expect(find.text('Before downloading'), findsNothing);
+    expect(find.byType(QuranReaderScreen), findsOneWidget);
+    controller.done.complete();
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(find.text('Repair'), findsNothing);
+    expect(find.text('Available offline'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
   testWidgets('fullscreen keeps the page below revealed controls in both orientations', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.runAsync(() => ReaderLocalization.instance.setLanguage(ReaderLanguage.english));
@@ -414,6 +445,7 @@ void main() {
       }
       final header = find.byType(ReaderAppBar);
       expect(header, findsOneWidget);
+      expect(find.descendant(of: header, matching: find.byType(ReaderVoiceControlButton)), findsNothing);
       final page = find.byType(MushafPageWidget).first;
       expect(tester.getTopLeft(page).dy, greaterThanOrEqualTo(tester.getBottomLeft(header).dy));
       expect(tester.getBottomLeft(page).dy, lessThanOrEqualTo(size.height));
@@ -939,6 +971,31 @@ class _UxAudio implements QuranAudioService {
       repeatChapter: () => false);
   @override
   dynamic noSuchMethod(Invocation call) => super.noSuchMethod(call);
+}
+
+class _DownloadUxController extends _FullscreenUxController {
+  _DownloadUxController() {
+    _settings.value = settings.copyWith(fullscreenReading: false, mushafEdition: MushafEdition.lines13);
+  }
+  final done = Completer<void>();
+  final requests = <MushafEdition>[];
+  @override
+  bool isMushafEditionStoredOffline(MushafEdition edition) => isOfflinePackDownloaded(edition);
+  @override
+  bool isOfflinePackDownloaded(MushafEdition edition) => done.isCompleted && requests.contains(edition);
+  @override
+  bool isOfflinePackDownloading(MushafEdition edition) => false;
+  @override
+  bool isOfflinePackPaused(MushafEdition edition) => false;
+  @override
+  double offlinePackProgressForEdition(MushafEdition edition) => 0.42;
+  @override
+  Future<void> downloadOfflineEditionPack(MushafEdition edition, {bool repair = false}) async {
+    expect(repair, isFalse);
+    requests.add(edition);
+    await done.future;
+    notifyListeners();
+  }
 }
 
 class _FullscreenUxController extends _UxController {

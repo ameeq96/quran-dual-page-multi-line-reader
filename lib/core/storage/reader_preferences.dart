@@ -412,6 +412,13 @@ class ReaderPreferences {
     return prefs.getInt(_preferredReciterIdKey);
   }
 
+  Future<int?> loadPreviousQariId() async =>
+      (await _prefs).getInt('reader.previousQariId');
+
+  Future<void> savePreviousQariId(int id) async {
+    await (await _prefs).setInt('reader.previousQariId', id);
+  }
+
   Future<void> savePreferredReciterId(int reciterId) async {
     final prefs = await _prefs;
     await prefs.setInt(_preferredReciterIdKey, reciterId);

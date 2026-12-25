@@ -76,7 +76,9 @@ class _WorshipHubScreenState extends State<WorshipHubScreen> {
     _validUntil = _validFrom.add(const Duration(days: 7));
     unawaited(_load());
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted && (_section == 'ramadan' || _section == 'masjid')) {
+        setState(() {});
+      }
     });
   }
 

@@ -7,7 +7,7 @@ void main() {
       () {
     expect(readerTajweedLessons.map((lesson) => lesson.id).toSet().length, 4);
     for (final lesson in readerTajweedLessons) {
-      expect(Uri.parse(lesson.source).host, 'download.understandquran.com');
+      expect(Uri.parse(lesson.source).host, 'www.dawateislami.net');
       expect(Uri.parse(lesson.source).scheme, 'https');
       expect(lesson.summary, isNotEmpty);
       expect(lesson.letters, isNotEmpty);

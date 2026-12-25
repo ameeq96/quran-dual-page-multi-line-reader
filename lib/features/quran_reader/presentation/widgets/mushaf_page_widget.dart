@@ -56,11 +56,13 @@ class MushafPageWidget extends StatelessWidget {
     final useLiteFrame = settings.lowMemoryMode;
     final hingeAlignment =
         page.isLeftPage ? Alignment.centerRight : Alignment.centerLeft;
+    final inSpread = alignment == hingeAlignment;
+    final innerRadius = inSpread ? 0.0 : 28.0;
     final borderRadius = BorderRadius.only(
-      topLeft: Radius.circular(page.isLeftPage ? 20 : 28),
-      bottomLeft: Radius.circular(page.isLeftPage ? 20 : 28),
-      topRight: Radius.circular(page.isLeftPage ? 28 : 20),
-      bottomRight: Radius.circular(page.isLeftPage ? 28 : 20),
+      topLeft: Radius.circular(page.isLeftPage ? 20 : innerRadius),
+      bottomLeft: Radius.circular(page.isLeftPage ? 20 : innerRadius),
+      topRight: Radius.circular(page.isLeftPage ? innerRadius : 20),
+      bottomRight: Radius.circular(page.isLeftPage ? innerRadius : 20),
     );
     final transform = useLiteFrame || clampedTurn.abs() < 0.001
         ? Matrix4.identity()
@@ -120,7 +122,7 @@ class MushafPageWidget extends StatelessWidget {
                     Positioned.fill(
                       child: Padding(
                         padding: EdgeInsets.symmetric(
-                          vertical: isImagePage && settings.fullscreenReading ? 8 : 0,
+                          vertical: isImagePage && settings.fullscreenReading && !inSpread ? 8 : 0,
                         ),
                         child: _PageSurface(
                         page: page,

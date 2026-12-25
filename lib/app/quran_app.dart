@@ -9,6 +9,7 @@ import '../features/quran_reader/presentation/screens/reader_together_screen.dar
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/services/system_ui_service.dart';
@@ -51,6 +52,7 @@ class QuranApp extends StatefulWidget {
 }
 
 class _QuranAppState extends State<QuranApp> {
+  static bool _fontLicensesRegistered = false;
   final _voiceNavigatorKey = GlobalKey<NavigatorState>();
   String? _togetherInvitation=consumeReaderTogetherInvite();
   late final bool _openedFromTogether=_togetherInvitation!=null;
@@ -60,6 +62,21 @@ class _QuranAppState extends State<QuranApp> {
   @override
   void initState() {
     super.initState();
+    if (!_fontLicensesRegistered) {
+      LicenseRegistry.addLicense(() async* {
+        const fonts = {
+          'Outfit': 'Outfit',
+          'WorkSans': 'Work Sans',
+          'NotoNastaliqUrdu': 'Noto Nastaliq Urdu',
+          'NotoNaskhArabic': 'Noto Naskh Arabic',
+        };
+        for (final font in fonts.entries) {
+          final text = await rootBundle.loadString('assets/fonts/${font.key}-OFL.txt');
+          yield LicenseEntryWithLineBreaks([font.value], text);
+        }
+      });
+      _fontLicensesRegistered = true;
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       final cache = PaintingBinding.instance.imageCache;
       if (cache.maximumSizeBytes > 48 * 1024 * 1024) {

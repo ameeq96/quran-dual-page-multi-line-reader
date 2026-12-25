@@ -1372,14 +1372,22 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
           spacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            TextButton(
-                onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_16', _busy || page <= 1 ? null : () => select(page - 1)),
-                child: Text(_t('Previous'))),
+            Tooltip(
+              message: _t('Previous'),
+              excludeFromSemantics: true,
+              child: IconButton(
+                  onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_16', _busy || page <= 1 ? null : () => select(page - 1)),
+                  icon: Icon(Icons.chevron_left_rounded, semanticLabel: _t('Previous'))),
+            ),
             Text('$page / $totalPages'),
-            TextButton(
-                onPressed:
-                    ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_17', _busy || page >= totalPages ? null : () => select(page + 1)),
-                child: Text(_t('Next'))),
+            Tooltip(
+              message: _t('Next'),
+              excludeFromSemantics: true,
+              child: IconButton(
+                  onPressed:
+                      ReaderAnalyticsService.instance.action('quran_ustad_screen.on_pressed_17', _busy || page >= totalPages ? null : () => select(page + 1)),
+                  icon: Icon(Icons.chevron_right_rounded, semanticLabel: _t('Next'))),
+            ),
           ]);
   Widget _libraryRecording(Map<String, dynamic> recording) {
     final student = recording['role'] == 'student';
@@ -1544,12 +1552,15 @@ class _QuranUstadScreenState extends State<QuranUstadScreen>
                                         label: Text(_t('Accept invite'))),
                                     if (_audio.playing ||
                                         _store.playingId != null)
-                                      OutlinedButton.icon(
-                                          onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.stop_playback', () {
-                                            _stopPlayback();
-                                          }),
-                                          icon: const Icon(Icons.stop),
-                                          label: Text(_t('Stop audio'))),
+                                      Tooltip(
+                                        message: _t('Stop audio'),
+                                        excludeFromSemantics: true,
+                                        child: IconButton(
+                                            onPressed: ReaderAnalyticsService.instance.action('quran_ustad_screen.stop_playback', () {
+                                              _stopPlayback();
+                                            }),
+                                            icon: Icon(Icons.stop, semanticLabel: _t('Stop audio')),),
+                                      ),
                                   ]),
                                   ]),
                                   const SizedBox(height: 14),

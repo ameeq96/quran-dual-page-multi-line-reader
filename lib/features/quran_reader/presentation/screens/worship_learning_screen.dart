@@ -190,10 +190,13 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
               ),
             ),
           ),
-          TextButton.icon(
-            onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio', _stopAudio),
-            icon: const Icon(Icons.stop_rounded),
-            label: Text(_t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
+          Tooltip(
+            message: _t('Stop audio', 'آواز روکیں', 'إيقاف الصوت'),
+            excludeFromSemantics: true,
+            child: IconButton(
+              onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio', _stopAudio),
+              icon: Icon(Icons.stop_rounded, semanticLabel: _t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
+            ),
           ),
         ],
       ),
@@ -393,10 +396,13 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
               ),
             ),
           if (widget.onStopAudio != null)
-            TextButton.icon(
-              onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio_2', _stopAudio),
-              icon: const Icon(Icons.stop_rounded),
-              label: Text(_t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
+            Tooltip(
+              message: _t('Stop audio', 'آواز روکیں', 'إيقاف الصوت'),
+              excludeFromSemantics: true,
+              child: IconButton(
+                onPressed: ReaderAnalyticsService.instance.action('worship_learning_screen.stop_audio_2', _stopAudio),
+                icon: Icon(Icons.stop_rounded, semanticLabel: _t('Stop audio', 'آواز روکیں', 'إيقاف الصوت')),
+              ),
             ),
         ],
       ),
@@ -812,6 +818,22 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
                 'مدخل موثق للمبتدئ',
               ),
             ),
+            if (widget.store.fiqh == 'hanafi') ...[
+              _note(_t(
+                'Hanafi guide · Dawat-e-Islami. This example covers two rak‘ahs prayed alone. Consult the complete guide for detailed rulings.',
+                'حنفی رہنما · دعوتِ اسلامی۔ یہ مثال تنہا دو رکعت کی ہے۔ تفصیلی مسائل کے لیے مکمل رہنما دیکھیں۔',
+                'دليل حنفي من دعوة إسلامي. المثال لركعتين للمنفرد. راجع الدليل الكامل لتفاصيل الأحكام.',
+              )),
+              _reference(const WorshipReference(
+                'Bahar-e-Shariat · جلد ۱',
+                'https://www.dawateislami.net/bookslibrary/ur/bahar-e-shariat-jild-1',
+              )),
+              if (_wudu)
+                _reference(const WorshipReference(
+                  'Fatawa Razawiyya · جلد ۱، حصہ اول',
+                  'https://alahazrat.net/pdf-proxy.php?url=https%3A%2F%2Fwww.alahazrat.info%2Flibrary%2FUrdu-Books%2FFatawa+Razavia+Vol+01+a.pdf',
+                )),
+            ] else
             _note(
               _t(
                 'The main sequence is shared foundational learning. Only the sourced head-wiping note varies by school here. This is not a complete fiqh manual or a ruling on an individual prayer.',
@@ -845,10 +867,13 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
               _heading(_copy(step.title)),
               _guidePicture(step),
               Text(
-                _copy(step.description),
+                _copy(!_wudu && widget.store.fiqh == 'hanafi'
+                      ? hanafiPrayerDetails[worshipPrayerSteps.indexOf(step)]
+                      : step.description),
                 style: TextStyle(height: AppTheme.scriptLineHeight(1.6)),
               ),
-              _reference(step.reference),
+              _reference(!_wudu && widget.store.fiqh == 'hanafi'
+                    ? hanafiSalahReference : step.reference),
             ],
           ),
         ),
@@ -859,7 +884,7 @@ class _WorshipLearningScreenState extends State<WorshipLearningScreen>
             children: [
               _heading(_schoolName(widget.store.fiqh!)),
               Text(_copy(worshipFiqhHeadNotes[widget.store.fiqh!]!)),
-              _reference(worshipFiqhReference),
+              if (widget.store.fiqh == 'hanafi') _reference(worshipFiqhReference),
             ],
           ),
         ),

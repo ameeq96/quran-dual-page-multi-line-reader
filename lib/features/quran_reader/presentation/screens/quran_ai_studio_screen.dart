@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../widgets/reader_recording_library.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../widgets/reader_translation_drawer.dart' show ReaderStudySources;
 
 import '../../../../app/app_theme.dart';
 import '../../../../core/services/reader_voice_capture.dart';
@@ -17,6 +18,11 @@ import '../../domain/models/quran_search_result.dart';
 import '../../domain/models/reader_settings.dart';
 import '../controllers/quran_reader_controller.dart';
 import '../widgets/reader_skeleton.dart';
+
+const _availableTools = {
+  QuranAiTool.smartSearch, QuranAiTool.revisionPlan,
+  QuranAiTool.recitationFollow, QuranAiTool.hifzCoach,
+};
 
 class QuranAiStudioScreen extends StatefulWidget {
   const QuranAiStudioScreen({
@@ -63,7 +69,8 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
     _referenceController = TextEditingController();
     _voiceCapture = ReaderVoiceCapture()..addListener(_onVoiceChanged);
     WidgetsBinding.instance.addObserver(this);
-    _selectedTool = widget.initialTool;
+    _selectedTool = _availableTools.contains(widget.initialTool)
+        ? widget.initialTool : QuranAiTool.smartSearch;
   }
 
   @override
@@ -452,6 +459,8 @@ class _QuranAiStudioScreenState extends State<QuranAiStudioScreen>
                     );
                   },
                 ),
+                const SizedBox(height: 14),
+                const ReaderStudySources(),
                 const SizedBox(height: 14),
                 _ToolPicker(
                   selectedTool: _selectedTool,
@@ -1320,7 +1329,7 @@ class _ToolPicker extends StatelessWidget {
               labelText: tr(context, 'Study tool'),
               prefixIcon: Icon(_toolIcon(selectedTool), size: 21),
             ),
-            items: QuranAiTool.values
+            items: _availableTools
                 .map(
                   (tool) => DropdownMenuItem<QuranAiTool>(
                     value: tool,
@@ -1603,17 +1612,23 @@ class _VoiceInputCard extends StatelessWidget {
                       busy ? 'Cancel recording' : 'Discard recording')),
                 ),
               if (capture.hasRecording && !busy) ...[
-                OutlinedButton.icon(
-                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_19', capture.togglePlayback),
-                  icon: Icon(capture.isPlaying
-                      ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                  label: Text(tr(context,
-                      capture.isPlaying ? 'Pause playback' : 'Play recording')),
+                Tooltip(
+                  message: tr(context, capture.isPlaying ? 'Pause playback' : 'Play recording'),
+                  excludeFromSemantics: true,
+                  child: IconButton(
+                    onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_19', capture.togglePlayback),
+                    icon: Icon(capture.isPlaying
+                        ? Icons.pause_rounded : Icons.play_arrow_rounded, semanticLabel: tr(context,
+                        capture.isPlaying ? 'Pause playback' : 'Play recording')),
+                  ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_20', capture.download),
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text(tr(context, 'Download recording')),
+                Tooltip(
+                  message: tr(context, 'Download recording'),
+                  excludeFromSemantics: true,
+                  child: IconButton(
+                    onPressed: ReaderAnalyticsService.instance.action('quran_ai_studio_screen.on_pressed_20', capture.download),
+                    icon: Icon(Icons.download_rounded, semanticLabel: tr(context, 'Download recording')),
+                  ),
                 ),
               ],
             ],

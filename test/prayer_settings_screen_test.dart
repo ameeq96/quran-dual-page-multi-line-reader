@@ -72,6 +72,20 @@ void main() {
     );
   }
 
+  test('mosque duration and background labels are localized in each language', () async {
+    try {
+      for (final language in [ReaderLanguage.urdu, ReaderLanguage.arabic]) {
+        await ReaderLocalization.instance.setLanguage(language);
+        for (final key in ['Mosque timer', 'Background downloads · Wi-Fi',
+            'Mosque timer stopped.', 'Mosque timer is active.']) {
+          expect(ReaderLocalization.instance.translate(key), isNot(key));
+        }
+      }
+    } finally {
+      await ReaderLocalization.instance.setLanguage(ReaderLanguage.english);
+    }
+  });
+
   Future<void> open(
     WidgetTester tester,
     ReaderLanguage language, {
@@ -261,6 +275,10 @@ void main() {
             scrollable: mainScroll());
         final row = find.ancestor(of: find.text('Fajr'), matching: find.byType(Container)).first;
         final context = tester.element(find.byType(PrayerSettingsScreen));
+        expect(find.descendant(of: row, matching: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.label == 'Fajr')), findsWidgets);
+        expect(find.descendant(of: row, matching: find.byWidgetPredicate(
+          (widget) => widget is Text && widget.semanticsLabel == 'Edit Fajr')), findsOneWidget);
         final manualLabel = const TimeOfDay(hour: 5, minute: 45).format(context);
         expect(find.descendant(of: row, matching: find.text(manualLabel)), findsOneWidget);
         expect(find.descendant(of: row, matching: find.text('Manual')), findsOneWidget);

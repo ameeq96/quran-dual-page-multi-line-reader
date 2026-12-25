@@ -1,12 +1,15 @@
 import '../../../../core/services/reader_voice_commands.dart';
 import 'reader_voice_assistant.dart';
 import '../../data/services/quran_juz_audio.dart';
+import '../../data/services/quran_audio_service.dart';
 import '../screens/reader_listening_tools_screen.dart';
 import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'reader_searchable_dropdown.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import 'reader_translation_drawer.dart' show ReaderStudySources;
 import '../../../../app/reader_messages.dart';
 
 import '../../../../app/app_theme.dart';
@@ -94,11 +97,13 @@ class ReaderAudioContent extends StatefulWidget {
     required this.controller,
     this.showHandle = true,
     this.voiceActive = true,
+    this.surahOnly = false,
   });
 
   final QuranReaderController controller;
   final bool showHandle;
   final bool voiceActive;
+  final bool surahOnly;
   @override
   State<ReaderAudioContent> createState() => _ReaderAudioContentState();
 }
@@ -109,10 +114,26 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
   int _section = 0;
   bool _juzMode = false;
   int _selectedJuz = 1;
+  List<Object?>? _selectionInputs;
+  Widget? _selectionCard;
+
+  Widget _selection(BuildContext context, int? chapterId, int? reciterId, Widget Function() build) {
+    final inputs = <Object?>[
+      controller, ReaderMessages.of(context).language, _juzMode, _selectedJuz,
+      chapterId, reciterId, ...controller.chapters, ...controller.reciters,
+      if (_juzMode) ...controller.juzEntries,
+    ];
+    if (_selectionCard == null || !listEquals(_selectionInputs, inputs)) {
+      _selectionCard = build();
+      _selectionInputs = inputs;
+    }
+    return _selectionCard!;
+  }
   late final ReaderVoiceHandler _voiceHandler = _handleVoice;
   Future<bool> _handleVoice(ReaderVoiceIntent intent) async {
     if (!mounted || !widget.voiceActive || ModalRoute.of(context)?.isCurrent == false) return false;
     final target = intent.target;
+    if (widget.surahOnly && (target == 'juzs' || target == 'listenJuz' || intent.command == ReaderVoiceCommand.juz)) return false;
     if (target == 'juzs' || target == 'surahs') {
       await controller.stopAudio();
       if (mounted) setState(() => _juzMode = target == 'juzs');
@@ -139,7 +160,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
     super.initState();
     ReaderVoiceCommands.registerReader(_voiceHandler);
     final active = QuranJuzPlayback.forPlayer(controller.audioPracticeService);
-    _juzMode = active != null;
+    _juzMode = !widget.surahOnly && active != null;
     _selectedJuz = active?.juz ?? 1;
   }
   String _juzLabel(BuildContext context, int number) {
@@ -191,38 +212,54 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                   final hasError = audio.errorMessage != null &&
                       audio.errorMessage!.trim().isNotEmpty;
 
-                  final activeJuz = QuranJuzPlayback.forPlayer(controller.audioPracticeService);
-                  final playButton = FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 56),
-                      iconSize: 26,
-                    ),
-                    onPressed: ReaderAnalyticsService.instance.action('reader_audio_sheet.play_selected_surah', audio.isLoading || (!_juzMode && chapter == null)
-                        ? null
-                        : () {
-                            if (_juzMode) { controller.playSelectedJuz(_selectedJuz); }
-                            else { controller.playSelectedSurah(); }
-                          }),
-                    icon: Icon(
-                      audio.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
-                    label: Text(
-                      tr(context, audio.isPlaying ? 'Pause' : 'Play'),
+                  final translated = audio.selectedReciter?.id == QuranAudioService.kanzulIman.id;
+                  final activeJuz = widget.surahOnly ? null : QuranJuzPlayback.forPlayer(controller.audioPracticeService);
+                  final canSeek = audio.durationMillis > 0 && !audio.isLoading && !audio.isBuffering;
+                  final playButton = Tooltip(
+                    message: tr(context, audio.isPlaying ? 'Pause' : 'Play'),
+                    excludeFromSemantics: true,
+                    child: IconButton.filled(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(60),
+                        shape: const CircleBorder(),
+                        backgroundColor: theme.colorScheme.primary,
+                        foregroundColor: theme.colorScheme.onPrimary,
+                      ),
+                      iconSize: 34,
+                      onPressed: ReaderAnalyticsService.instance.action('reader_audio_sheet.play_selected_surah', audio.isLoading || (!_juzMode && chapter == null)
+                          ? null
+                          : () {
+                              if (_juzMode) { controller.playSelectedJuz(_selectedJuz); }
+                              else { controller.playSelectedSurah(); }
+                            }),
+                      icon: Icon(
+                        audio.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        semanticLabel: tr(context, audio.isPlaying ? 'Pause' : 'Play'),
+                      ),
                     ),
                   );
-                  final stopButton = OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: Size(0, compact ? 48 : 56),
+                  final stopButton = Tooltip(
+                    message: tr(context, 'Stop'),
+                    excludeFromSemantics: true,
+                    child: IconButton(
+                      onPressed: ReaderAnalyticsService.instance.action('reader_audio_sheet.stop_audio', audio.currentChapterId == null && !audio.isLoading
+                          ? null
+                          : () {
+                              controller.stopAudio();
+                            }),
+                      icon: Icon(Icons.stop_rounded, semanticLabel: tr(context, 'Stop')),
                     ),
-                    onPressed: ReaderAnalyticsService.instance.action('reader_audio_sheet.stop_audio', audio.currentChapterId == null && !audio.isLoading
-                        ? null
-                        : () {
-                            controller.stopAudio();
-                          }),
-                    icon: const Icon(Icons.stop_rounded),
-                    label: Text(tr(context, 'Stop')),
+                  );
+                  final bookmarksButton = Tooltip(
+                    message: tr(context, 'Audio bookmarks'),
+                    excludeFromSemantics: true,
+                    child: IconButton(
+                      icon: Icon(Icons.bookmarks_outlined, semanticLabel: tr(context, 'Audio bookmarks')),
+                      onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                        builder: (_) => ReaderListeningToolsScreen(controller: controller, initialTab: 1))),
+                    ),
                   );
                   final downloadButton = FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
@@ -269,7 +306,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_section == 0) AppStagger(
+                        if (_section == 0) _selection(context, chapter?.id, audio.selectedReciter?.id, () => AppStagger(
                           index: 1,
                           child: ReaderSheetCard(
                             child: Column(
@@ -277,15 +314,26 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                               children: [
                                 _AudioSectionLabel(label: tr(context, 'Your recitation')),
                                 const SizedBox(height: 12),
-                                SegmentedButton<bool>(
+                                if (!widget.surahOnly) SegmentedButton<bool>(
                                   segments: [ButtonSegment(value:false,label:Text(tr(context,'Surah'))),
                                     ButtonSegment(value:true,label:Text(tr(context,'Sipara / Juz')))],
                                   selected:{_juzMode}, onSelectionChanged:(selection) async {
                                     await controller.stopAudio();
                                     if (mounted) setState(()=>_juzMode=selection.single);
                                   }),
-                                const SizedBox(height:12),
-                                Text(tr(context, 'Search a name or number, choose a Qari, then press Play.')),
+                                if (!widget.surahOnly) const SizedBox(height:12),
+                                SwitchListTile.adaptive(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(tr(context, 'With Urdu translation')),
+                                  subtitle: Text(tr(context, 'Kanzul Iman')),
+                                  value: translated,
+                                  onChanged: controller.setKanzulAudio,
+                                ),
+                                if (translated)
+                                  Text(_juzMode ? "${tr(context, 'Kanzul Iman')} · Alahazrat.net"
+                                      : tr(context, 'Kanzul Iman · Abdul Razaq · Online only'))
+                                else
+                                  Text(tr(context, 'Search a name or number, choose a Qari, then press Play.')),
                                 Text(tr(context, 'Calls or unplugging headphones pause recitation. Press Play when you are ready.')),
                                 const SizedBox(height:12),
                                 if (_juzMode) ReaderSearchableDropdown<int>(
@@ -343,7 +391,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                                   }),
                                 ),
                                 const SizedBox(height: 12),
-                                ReaderSearchableDropdown<int>(
+                                if (!translated) ReaderSearchableDropdown<int>(
                                   initialValue: audio.selectedReciter?.id,
                                   isExpanded: true,
                                   menuMaxHeight: 320,
@@ -389,7 +437,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                               ],
                             ),
                           ),
-                        ),
+                        )),
                         SizedBox(height: sectionGap),
                         if (_section == 0) AppStagger(
                           index: 2,
@@ -398,22 +446,28 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 _AudioSectionLabel(label: tr(context, 'Playback')),
-                                if (activeJuz != null) Text('${tr(context, 'Sipara / Juz')} ${activeJuz.juz} · ${chapter == null ? '' : ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic)}'),
-                                if (activeJuz != null) Text(tr(context,'Position within the current Surah section')),
+                                if (!translated && audio.selectedReciter != null)
+                                  Text('Quran Foundation · ${tr(context, audio.selectedReciter!.displayName)}',
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                if (activeJuz != null && translated) Text(_juzLabel(context, activeJuz.juz)),
+                                if (activeJuz != null && !translated) Text('${tr(context, 'Sipara / Juz')} ${activeJuz.juz} · ${chapter == null ? '' : ReaderMessages.of(context).surahName(simple: chapter.nameSimple, arabic: chapter.nameArabic)}'),
+                                if (activeJuz != null && !translated) Text(tr(context,'Position within the current Surah section')),
                                 const SizedBox(height: 4),
-                                Semantics(label: tr(context, 'Audio position'), child: Slider(
+                                Directionality(textDirection: TextDirection.ltr,
+                                  child: Semantics(label: tr(context, 'Audio position'), child: Slider(
                                   value: audio.progress,
                                   semanticFormatterCallback: (value) => tr(context, '{position} of {duration}', args: {
                                     'position': _spokenDuration(context, (value * audio.durationMillis).round()),
                                     'duration': _spokenDuration(context, audio.durationMillis),
                                   }),
-                                  onChanged: ReaderAnalyticsService.instance.change('reader_audio_sheet.seek_audio', audio.durationMillis <= 0
+                                  onChanged: ReaderAnalyticsService.instance.change('reader_audio_sheet.seek_audio', !canSeek
                                       ? null
                                       : (value) {
                                           controller.seekAudio(value);
                                         }),
-                                )),
+                                ))),
                                 Row(
+                                  textDirection: TextDirection.ltr,
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
@@ -433,18 +487,41 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                                   ],
                                 ),
                                 const SizedBox(height: 14),
-                                if (compact) ...[
-                                  playButton,
-                                  const SizedBox(height: 10),
-                                  stopButton,
-                                ] else
-                                  Row(
+                                LayoutBuilder(builder: (context, bounds) {
+                                  final narrow = bounds.maxWidth < 260;
+                                  final transport = Wrap(
+                                    textDirection: TextDirection.ltr,
+                                    alignment: WrapAlignment.center,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    spacing: narrow ? 4 : ((bounds.maxWidth - 252) / 4).clamp(2.0, 18.0).toDouble(),
                                     children: [
-                                      Expanded(flex: 2, child: playButton),
-                                      const SizedBox(width: 12),
-                                      Expanded(child: stopButton),
+                                      if (!narrow) stopButton,
+                                      Tooltip(
+                                        message: tr(context, 'Back 10 seconds'),
+                                        excludeFromSemantics: true,
+                                        child: IconButton(
+                                          icon: Icon(Icons.replay_10_rounded, size: 28, semanticLabel: tr(context, 'Back 10 seconds')),
+                                          onPressed: canSeek ? () => _skipAudio(-10) : null,
+                                        ),
+                                      ),
+                                      playButton,
+                                      Tooltip(
+                                        message: tr(context, 'Forward 10 seconds'),
+                                        excludeFromSemantics: true,
+                                        child: IconButton(
+                                          icon: Icon(Icons.forward_10_rounded, size: 28, semanticLabel: tr(context, 'Forward 10 seconds')),
+                                          onPressed: canSeek ? () => _skipAudio(10) : null,
+                                        ),
+                                      ),
+                                      if (!narrow) bookmarksButton,
                                     ],
-                                  ),
+                                  );
+                                  if (!narrow) return transport;
+                                  return Column(children: [
+                                    transport,
+                                    Wrap(spacing: 16, children: [stopButton, bookmarksButton]),
+                                  ]);
+                                }),
                                 if (audio.isLoading || audio.isBuffering) ...[
                                   const SizedBox(height: 12),
                                   ClipRRect(
@@ -462,7 +539,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                                         if (_juzMode) { controller.playSelectedJuz(_selectedJuz); }
                                         else { controller.playSelectedSurah(forceReload: true); }
                                       }),
-                                    TextButton.icon(icon: const Icon(Icons.offline_pin_outlined), label: Text(tr(context, 'Choose offline audio')),
+                                    if (!translated) TextButton.icon(icon: const Icon(Icons.offline_pin_outlined), label: Text(tr(context, 'Choose offline audio')),
                                       onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReaderListeningToolsScreen(controller: controller, initialTab: 2)))),
                                   ]),
 
@@ -501,7 +578,7 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                                   ),
                                 ],
                                 const SizedBox(height: 12),
-                                Container(
+                                if (!translated) Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
                                     color: theme.colorScheme.surfaceContainerLow,
@@ -518,17 +595,9 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                                     Expanded(child: Text(tr(context, controller.recitationFollowStatus), style: theme.textTheme.bodySmall)),
                                   ]),
                                 ),
-                                Wrap(spacing: 12, runSpacing: 8, children: [
-                                  OutlinedButton.icon(onPressed: audio.durationMillis > 0 && !audio.isLoading && !audio.isBuffering ? () => _skipAudio(-10) : null,
-                                    icon: const Icon(Icons.replay_10_rounded), label: Text(tr(context, 'Back 10 seconds'))),
-                                  OutlinedButton.icon(onPressed: audio.durationMillis > 0 && !audio.isLoading && !audio.isBuffering ? () => _skipAudio(10) : null,
-                                    icon: const Icon(Icons.forward_10_rounded), label: Text(tr(context, 'Forward 10 seconds'))),
-                                  OutlinedButton.icon(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReaderListeningToolsScreen(controller: controller, initialTab: 1))),
-                                    icon: const Icon(Icons.bookmark_add_outlined), label: Text(tr(context, 'Audio bookmarks'))),
-                                ]),
-                                ReaderAudioVersePanel(verse: controller.currentAudioVerse),
-                                const SizedBox(height: 4),
-                                SwitchListTile.adaptive(
+                                if (!translated) ReaderAudioVersePanel(verse: controller.currentAudioVerse),
+                                if (!_juzMode) const SizedBox(height: 4),
+                                if (!_juzMode) SwitchListTile.adaptive(
                                   contentPadding: EdgeInsets.zero,
                                   value: !_juzMode && audio.repeatEnabled,
                                   onChanged: _juzMode ? null : ReaderAnalyticsService.instance.change('reader_audio_sheet.toggle_audio_repeat', (value) {
@@ -546,7 +615,9 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                           ),
                         ),
                         SizedBox(height: sectionGap),
-                        if (_section == 1 && !_juzMode) AppStagger(
+                        if (translated && _section != 0)
+                          ReaderSheetCard(child: Text(tr(context, 'Switch to recitation only for offline audio and Ayah practice.'))),
+                        if (_section == 1 && !_juzMode && !translated) AppStagger(
                           index: 3,
                           child: ReaderSheetCard(
                             child: ReaderAudioPracticePanel(
@@ -559,10 +630,10 @@ class _ReaderAudioContentState extends State<ReaderAudioContent> {
                         ),
                         SizedBox(height: sectionGap),
                         if (_section == 1 && _juzMode) Text(tr(context,'Repeat and practice controls are available in Surah mode.')),
-                        if (_section == 2 && _juzMode) ReaderSheetCard(child:Column(children:[
+                        if (_section == 2 && _juzMode && !translated) ReaderSheetCard(child:Column(children:[
                           Text(tr(context,'Download the constituent Surahs with the same Qari in Travel mode before listening to a Sipara offline. Exact Ayah timings are required.')),
                           TextButton(onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>ReaderListeningToolsScreen(controller:controller,initialTab:2))),child:Text(tr(context,'Choose offline audio')))])),
-                        if (_section == 2 && !_juzMode) AppStagger(
+                        if (_section == 2 && !_juzMode && !translated) AppStagger(
                           index: 4,
                           child: ReaderSheetCard(
                             child: Column(
@@ -752,7 +823,7 @@ class _ReaderAudioVersePanelState extends State<ReaderAudioVersePanel> {
             if (current.translationEn.trim().isEmpty &&
                 current.translationUr.trim().isEmpty) ...[
               const SizedBox(height: 10),
-              Text(tr(context, 'Translation unavailable for this Ayah.')),
+              const ReaderStudySources(),
             ],
           ],
         ),

@@ -158,8 +158,13 @@ void main() {
     await mount(tester, Scaffold(body: ReaderAudioContent(controller: controller, showHandle: false)), ReaderLanguage.english);
     final slider = tester.widget<Slider>(find.byType(Slider).first);
     expect(slider.semanticFormatterCallback!(.25), '0 minutes 30 seconds of 2 minutes 0 seconds');
-    final skip = find.text('Forward 10 seconds'); await tester.ensureVisible(skip); await tester.pump();
-    expect(tester.getSemantics(find.ancestor(of: skip, matching: find.byType(OutlinedButton))).getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    final skip = find.byIcon(Icons.forward_10_rounded); await tester.ensureVisible(skip); await tester.pump();
+    expect(find.byTooltip('Forward 10 seconds'), findsOneWidget);
+    final button = find.ancestor(of: skip, matching: find.byType(IconButton));
+    expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+    final data = tester.getSemantics(button).getSemanticsData();
+    expect(data.label, 'Forward 10 seconds');
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
     await tester.pumpWidget(const SizedBox()); controller.dispose(); semantics.dispose();
   });
 }

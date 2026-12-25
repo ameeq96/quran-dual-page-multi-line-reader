@@ -37,6 +37,10 @@ void main() {
       expect(other.fiqh, isNull);
       expect(first.includeWitr, isFalse);
       await first.setFiqh('hanafi');
+      expect(first.includeWitr, isTrue);
+      await first.setIncludeWitr(false);
+      await first.setFiqh('hanafi');
+      expect(first.includeWitr, isFalse);
       await first.setIncludeWitr(true);
       await first.setTasbeeh('morning_ikhlas', 2);
       await first.setLessonComplete('letters_1', true);

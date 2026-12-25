@@ -90,9 +90,6 @@ class QuranAssetResolver {
   List<MushafEdition> _availableImageEditionsCache = const <MushafEdition>[];
 
   Future<void> initialize() async {
-    if (!kIsWeb) {
-      await _offlinePackService.initialize();
-    }
     _setZipCatalog(_offlinePackService.defaultZipPacks());
     if (!kIsWeb) {
       await _loadDownloadedZipPacks();
@@ -315,6 +312,7 @@ class QuranAssetResolver {
       throw StateError('No ZIP pack is available for ${edition.label}.');
     }
     await _offlinePackService.downloadEditionPack(
+      repair: repair,
       edition: edition,
       pack: remotePack,
       assetsBaseUrl: _remoteAssetsBaseUrl,
@@ -434,7 +432,7 @@ class QuranAssetResolver {
       }
 
       final keyId = '$folderName|$version|$extension';
-      builders.putIfAbsent(
+      final builder = builders.putIfAbsent(
         keyId,
         () => _LocalPackBuilder(
           folderName: folderName,
@@ -442,7 +440,7 @@ class QuranAssetResolver {
           extension: extension,
         ),
       );
-      builders[keyId]!.importedPages.add(importedPageNumber);
+      builder.importedPages.add(importedPageNumber);
     }
 
     final packsByEdition = <MushafEdition, List<_LocalPackBuilder>>{};

@@ -2,6 +2,7 @@ import 'package:my_flutter_app/core/services/reader_analytics_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
+import '../widgets/reader_translation_drawer.dart' show ReaderStudySources;
 import '../../../../app/reader_messages.dart';
 
 import '../../../../app/app_theme.dart';
@@ -101,7 +102,6 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final size = MediaQuery.of(context).size;
     final compact = size.width < 420 || size.height < 760;
 
@@ -117,7 +117,6 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
         final kanzulPage = widget.controller.pageForCurrentReferenceInEdition(
           MushafEdition.kanzulIman,
         );
-        final currentInsight = widget.controller.currentPageInsight;
         final dualWide = size.width > 780;
         final combined = _mode == _StudyMode.combined;
         final showQuran = _mode != _StudyMode.kanzulOnly;
@@ -273,22 +272,7 @@ class _KanzulImanStudyContentState extends State<KanzulImanStudyContent> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        tr(context, 'Study notes'),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        tr(context, currentInsight?.translationUr.isNotEmpty == true
-                            ? currentInsight!.translationUr
-                            : 'Bundled Urdu translation for this page is not available yet, but the scanned Kanzul Iman page above remains available for study.'),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          height: AppTheme.scriptLineHeight(1.7),
-                        ),
-                      ),
+                      const ReaderStudySources(),
                     ],
                   ),
                 ),

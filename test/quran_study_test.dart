@@ -45,8 +45,8 @@ void main() {
     expect(source.verse('1:5').words.first.root, null);
     expect(source.verse('114:6').words.length, 3);
     expect(source.verse('2:201').words.every((word) => word.meaning == null), true);
-    expect(source.verse('2:201').english, isNotEmpty);
-    expect(source.verse('2:201').urdu, isNotEmpty);
+    expect(source.verse('2:201').english, isEmpty);
+    expect(source.verse('2:201').urdu, isEmpty);
     expect(() => source.verse('115:1'), throwsFormatException);
     expect(() => source.verse('2:287'), throwsFormatException);
   });
@@ -138,8 +138,8 @@ void main() {
         final verse = source.verse(key);
         expect(verse.reference, key);
         expect(verse.words, isNotEmpty);
-        expect(verse.english, isNotEmpty);
-        expect(verse.urdu, isNotEmpty);
+        expect(verse.english, isEmpty);
+        expect(verse.urdu, isEmpty);
       }
     }
   });

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 
 import '../../../../app/reader_localization.dart';
+import '../widgets/reader_translation_drawer.dart' show ReaderStudySources;
 import '../../../../app/app_theme.dart';
 import '../../../../app/reader_messages.dart';
 import '../../../../core/daily/daily_ayah.dart' show withoutFootnoteMarkers;
@@ -34,10 +35,8 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
   QuranStudyCollection? _collection;
   bool _duas = true;
   bool _loading = true;
-  bool _onlineBusy = false;
   bool _exporting = false;
   bool _urdu = false;
-  bool _compareTranslations = false;
   String? _error;
   int _selection = 0;
 
@@ -96,7 +95,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
       final verse = _source.verse(reference.trim());
       setState(() {
         if (_verse?.reference != verse.reference) _note.clear();
-        _selection++; _onlineBusy = false; _verse = verse;
+        _selection++; _verse = verse;
         _reference.text = verse.reference; _error = null;
       });
       if (!initial) {
@@ -179,19 +178,6 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, text))));
   }
 
-  Future<void> _loadMeanings() async {
-    final verse = _verse;
-    if (verse == null || _onlineBusy) return;
-    final selected = _selection;
-    setState(() => _onlineBusy = true);
-    try {
-      final updated = await _source.loadOnlineMeanings(verse.reference, urdu: _urdu);
-      if (mounted && selected == _selection) setState(() => _verse = updated);
-    } catch (_) {
-      if (mounted && selected == _selection) _notice('Word meanings could not be loaded. Offline study is still available.');
-    } finally { if (mounted && selected == _selection) setState(() => _onlineBusy = false); }
-  }
-
   Future<void> _export({required bool pdf, bool collection = false}) async {
     if (_verse == null || _exporting) return;
     final references = collection && _collection != null ? _collection!.references : [_verse!.reference];
@@ -248,8 +234,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
           const SizedBox(height: 12),
           const SelectableText(QuranStudyDataSource.translationNotice),
           const SizedBox(height: 12),
-          Text(tr(context, 'Online meanings: Quran Foundation / Quran.com. They are cleared when the app closes.')),
-          const SelectableText('https://api-docs.quran.com/legal/developer-terms/'),
+          const ReaderStudySources(),
           const SizedBox(height: 16), SelectableText(license),
         ]))),
       actions: [TextButton(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_6', () => Navigator.pop(context)), child: Text(tr(context, 'Close')))],
@@ -305,7 +290,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr(context, 'Explore an Ayah'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text(tr(context, 'Study references, word roots and translations without changing your Mushaf pages.')),
+              Text(_rootLabel(context, english: 'Explore Arabic words and roots. Read translations in Kanzul Iman.', urdu: 'عربی الفاظ اور مادّے دیکھیں۔ ترجمہ کنز الایمان میں پڑھیں۔', arabic: 'استكشف الكلمات والجذور واقرأ الترجمة في كنز الإيمان.')),
               const SizedBox(height: 18),
               Row(children: [Expanded(child: TextField(controller: _reference,
                 textDirection: TextDirection.ltr, keyboardType: TextInputType.text,
@@ -349,27 +334,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                     ChoiceChip(label: Text(tr(context, 'Urdu')), selected: _urdu, onSelected: ReaderAnalyticsService.instance.change('quran_study_screen.on_selected_4', (_) => setState(() => _urdu = true))),
                   ]),
                   const SizedBox(height: 12),
-                  SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,
-                    title: Text(tr(context, 'Compare translations')), value: _compareTranslations,
-                    onChanged: ReaderAnalyticsService.instance.change('quran_study_screen.on_changed', (value) => setState(() => _compareTranslations = value))),
-                  if (_compareTranslations) ...[
-                    Text(tr(context, 'The same Ayah in the two bundled translations. Sources: Quran.com resources 84 and 97.'), style: theme.textTheme.bodySmall),
-                    const SizedBox(height: 12),
-                    LayoutBuilder(builder: (context, constraints) {
-                      Widget translation(String title, String text, TextDirection direction) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          Text(tr(context, title), style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 8), SelectableText(text, textDirection: direction,
-                            style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
-                        ]);
-                      final english = translation('English', verse.english, TextDirection.ltr);
-                      final urdu = translation('Urdu', verse.urdu, TextDirection.rtl);
-                      return constraints.maxWidth >= 650
-                        ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: english), const SizedBox(width: 24), Expanded(child: urdu)])
-                        : Column(children: [english, const Divider(height: 28), urdu]);
-                    }),
-                  ] else SelectableText(_urdu ? verse.urdu : verse.english, textDirection: _urdu ? TextDirection.rtl : TextDirection.ltr,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
+                  ReaderStudySources(urdu: _urdu),
                   const SizedBox(height: 18),
                   TextField(controller: _note, minLines: 3, maxLines: 6, maxLength: 2000,
                     maxLengthEnforcement: MaxLengthEnforcement.enforced,
@@ -398,11 +363,6 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                 const SizedBox(height: 24),
                 Text(tr(context, 'Word by word'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
-                Text(tr(context, 'All roots and word forms are available offline. Al-Fatihah also includes offline English meanings and pronunciation.')),
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(onPressed: ReaderAnalyticsService.instance.action('quran_study_screen.on_pressed_9', _onlineBusy ? null : _loadMeanings),
-                  icon: const Icon(Icons.cloud_download_outlined), label: Text(tr(context, _urdu ? 'Load Urdu meanings online' : 'Load English meanings online'))),
-                if (_onlineBusy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
                 const SizedBox(height: 14),
                 LayoutBuilder(builder: (context, constraints) {
                   final columns = constraints.maxWidth >= 800 ? 5 : constraints.maxWidth >= 560 ? 4 : constraints.maxWidth >= 400 ? 3 : 2;
@@ -412,8 +372,7 @@ class _QuranStudyScreenState extends State<QuranStudyScreen> {
                       onRootSelected: (root) => _showRootResults(context, root)))).toList()));
                 }),
                 const SizedBox(height: 18),
-                Text(tr(context, verse.onlineMeanings ? 'Word meanings and pronunciation: Quran Foundation / Quran.com (online).'
-                    : 'Word forms, roots and Al-Fatihah glosses: Quranic Arabic Corpus.')),
+                Text(QuranStudyDataSource.corpusSource),
                 const SizedBox(height: 8),
                 Text(tr(context, 'A root is shown only when it is listed in the source. Transliteration is a reading aid, not recitation assessment.'), style: theme.textTheme.bodySmall),
                 const SizedBox(height: 20),
@@ -512,20 +471,7 @@ class _AyahComparisonDialogState extends State<_AyahComparisonDialog> {
               textAlign: TextAlign.right,
               style: theme.textTheme.headlineSmall?.copyWith(height: 1.9, fontFamilyFallback: AppTheme.sourceArabicFontFallback)),
             const Divider(height: 28),
-            Text(_t('English · Quran.com resource 84',
-              'انگریزی · Quran.com ماخذ 84', 'الإنجليزية · مصدر Quran.com 84'),
-              style: theme.textTheme.labelLarge),
-            const SizedBox(height: 8),
-            SelectableText(verse.english, textDirection: TextDirection.ltr,
-              style: theme.textTheme.bodyLarge?.copyWith(height: 1.7)),
-            const SizedBox(height: 18),
-            Text(_t('Urdu · Quran.com resource 97',
-              'اردو · Quran.com ماخذ 97', 'الأردية · مصدر Quran.com 97'),
-              style: theme.textTheme.labelLarge),
-            const SizedBox(height: 8),
-            SelectableText(verse.urdu, textDirection: TextDirection.rtl,
-              textAlign: TextAlign.right,
-              style: theme.textTheme.bodyLarge?.copyWith(height: AppTheme.scriptLineHeight(1.7))),
+            const ReaderStudySources(),
           ],
         ),
       ),
@@ -626,7 +572,6 @@ class _WordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final meaningRtl = word.meaning != null && RegExp(r'[\u0600-\u06FF]').hasMatch(word.meaning!);
     final roots = (word.root ?? '').split(' / ').map((root) => root.trim()).where((root) => root.isNotEmpty).toList();
     return Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
       Text('${word.position}', style: theme.textTheme.labelSmall),
@@ -635,8 +580,6 @@ class _WordCard extends StatelessWidget {
       if (word.transliteration != null) Padding(padding: const EdgeInsets.only(top: 6),
         child: SelectableText(word.transliteration!, textDirection: TextDirection.ltr, textAlign: TextAlign.center)),
       const SizedBox(height: 8),
-      Text(word.meaning ?? tr(context, 'Meaning not loaded'), textDirection: word.meaning == null ? null : meaningRtl ? TextDirection.rtl : TextDirection.ltr,
-        textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
       const Divider(height: 18),
       Text(tr(context, 'Root'), style: theme.textTheme.labelSmall),
       if (roots.isEmpty) SelectableText(tr(context, 'Not listed'), textDirection: TextDirection.rtl,

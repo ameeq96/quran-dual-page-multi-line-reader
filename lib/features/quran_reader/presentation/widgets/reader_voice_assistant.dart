@@ -178,6 +178,33 @@ class _ReaderVoiceAssistantState extends State<ReaderVoiceAssistant> with Widget
       return _controlIntent(matches.single, value: value, request: text);
     } finally { if (mounted && revision == _intentRevision) _aiBusy.value = false; }
   }
+  ReaderSpokenGuide? _screenGuide;
+  Future<void> _readControls(BuildContext button) async {
+    if (_screenGuide?.active == true) {
+      await _screenGuide?.stop();
+      return;
+    }
+    if (_voice.listening || _voice.starting || _configuring) return;
+    final controls = ReaderVoiceActions()..enable();
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !button.mounted || _voice.listening || _voice.starting ||
+          ModalRoute.of(button)?.isCurrent == false) return;
+      final labels = controls.collect().where((a) => a.choice.kind == 'tap')
+          .map((a) => a.choice.label.trim()).where((s) => s.isNotEmpty && s.length <= 96)
+          .toSet().take(20).join('. ');
+      final code = ReaderLocalization.instance.locale.languageCode;
+      await (_screenGuide ??= ReaderSpokenGuide()).speak(labels,
+          code == 'ur' ? 'ur-PK' : code == 'ar' ? 'ar-SA' : 'en-US');
+    } catch (_) {
+      if (button.mounted) {
+        ScaffoldMessenger.maybeOf(button)?.showSnackBar(SnackBar(content: Text(tr(button,
+            'Device speech is unavailable. Install a local voice for this language or use TalkBack.'))));
+      }
+    } finally {
+      controls.dispose();
+    }
+  }
   Future<void> _toggle() async {
     if (_voice.listening || _voice.starting || _languageRestartPending) { await _stopListening(); return; }
     final dialogContext = widget.navigatorKey.currentState?.overlay?.context;
@@ -276,6 +303,7 @@ class _ReaderVoiceAssistantState extends State<ReaderVoiceAssistant> with Widget
     _voice.removeListener(_showFeedback);
     ReaderLocalization.instance.removeListener(_interfaceLanguageChanged);
     _actions.dispose();
+    _screenGuide?.dispose();
     _aiBusy.dispose();
     if (widget.intentService == null) _intents.dispose();
     if (identical(ReaderVoiceCommands.toggleAssistant, _toggleCallback)) ReaderVoiceCommands.toggleAssistant = null;
@@ -300,9 +328,11 @@ class ReaderVoiceControlButton extends StatelessWidget {
         final active = voice.listening || voice.starting || assistant._languageRestartPending;
         final label = tr(context, active ? 'Stop microphone' : 'Voice control');
         return Semantics(container: true, liveRegion: true, label: label, button: true,
+          onLongPress: active ? null : () => assistant._readControls(context),
           onTap: assistant._toggle, excludeSemantics: true,
           child: IconButton(key: const ValueKey('reader-voice-toggle'),
             tooltip: label,
+            onLongPress: active ? null : () => assistant._readControls(context),
             onPressed: ReaderVoiceCommands.navigation.value == null ? null : assistant._toggle,
             icon: assistant._aiBusy.value
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))

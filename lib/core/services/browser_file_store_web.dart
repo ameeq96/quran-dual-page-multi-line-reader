@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:html' as html;
 import 'dart:js_interop';
 import 'dart:typed_data';
@@ -19,6 +20,14 @@ external _ReaderCacheStorage? get _readerCacheStorage;
 
 extension type _ReaderCacheStorage(JSObject _) implements JSObject {
   external JSPromise<_ReaderCacheResponse?> match(JSString request);
+  external JSPromise<JSBoolean> has(JSString name);
+  external JSPromise<_ScanCache> open(JSString name);
+}
+extension type _ScanCache(JSObject _) implements JSObject {
+  external JSPromise<JSArray<_ScanRequest>> keys();
+}
+extension type _ScanRequest(JSObject _) implements JSObject {
+  external String get url;
 }
 extension type _ReaderCacheResponse(JSObject _) implements JSObject {
   external int get status;
@@ -40,6 +49,32 @@ class BrowserFileStore {
 
   Set<String> get keys => _urls.keys.toSet();
   String? urlFor(String key) => _urls[key];
+
+  Future<bool> hasCachedScans(Iterable<String> paths, {String cacheName = 'quran-reader-scans-v1'}) async {
+    final storage = _readerCacheStorage;
+    if (storage == null || paths.isEmpty || !(await storage.has(cacheName.toJS).toDart).toDart) return false;
+    final cache = await storage.open(cacheName.toJS).toDart;
+    final urls = (await cache.keys().toDart).toDart.map((request) => request.url).toSet();
+    final base = Uri.parse(html.document.baseUri!);
+    return paths.every((path) => path.startsWith('assets/') && urls.contains(base.resolve('assets/$path').toString()));
+  }
+
+  Stream<void> get scanCacheChecks {
+    final root = html.document.documentElement!;
+    final events = StreamController<void>();
+    final observer = html.MutationObserver((_, __) {
+      if (root.dataset['readerOfflineState'] == 'ready') events.add(null);
+    });
+    observer.observe(root, attributes: true, attributeFilter: ['data-reader-offline-state']);
+    final visible = html.document.onVisibilityChange.listen((_) {
+      if (html.document.visibilityState == 'visible') events.add(null);
+    });
+    events.onCancel = () {
+      observer.disconnect();
+      return visible.cancel();
+    };
+    return events.stream;
+  }
 
   Future<Map<String, dynamic>> cacheBundledQuranBatch() async {
     final worker = html.window.navigator.serviceWorker?.controller;

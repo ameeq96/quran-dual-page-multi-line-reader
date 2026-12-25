@@ -29,8 +29,6 @@ class QuranStudyExport {
           ..layout(maxWidth: textWidth);
     final title = paragraph('Quran · ${verse.reference} · ${verse.chapterName}', 30, const Color(0xFF6D634D), weight: FontWeight.w600);
     final arabic = paragraph(verse.arabic, 52, const Color(0xFF153D34), rtl: true);
-    final translation = paragraph(urdu ? verse.urdu : verse.english, urdu ? 38 : 32,
-      const Color(0xFF253C35), rtl: urdu);
     final note = notes.trim();
     final noteTitle = note.isEmpty ? null : paragraph(noteLabel, 26, const Color(0xFF6D634D), weight: FontWeight.w600);
     final noteBody = note.isEmpty ? null : paragraph(note, 28, const Color(0xFF253C35),
@@ -38,9 +36,9 @@ class QuranStudyExport {
     final noteHeight = noteTitle == null ? 0 : noteTitle.height + noteBody!.height + 64;
     final source = paragraph('Arabic: Tanzil.info (Uthmani v1.0.2), © 2008–2009; CC BY-ND 3.0.\n'
       'Quranic Arabic Corpus, © 2011 Kais Dukes; corpus.quran.com\n'
-      'Translation: Quran.com resource ${urdu ? 97 : 84}. Full notices in the app.',
+      'Kanzul Iman: www.dawateislami.net/quran',
       20, const Color(0xFF6D634D));
-    final height = math.max(700, (inset * 2 + title.height + arabic.height + translation.height + noteHeight + source.height + 160).ceil());
+    final height = math.max(700, (inset * 2 + title.height + arabic.height + noteHeight + source.height + 160).ceil());
     if (height > 8192) throw StateError('This Ayah and note are too long for a single card.');
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -51,7 +49,6 @@ class QuranStudyExport {
     title.paint(canvas, Offset(inset, y)); y += title.height + 40;
     canvas.drawLine(Offset(inset, y - 12), Offset(width - inset, y - 12), Paint()..color = const Color(0xFFD0B67A)..strokeWidth = 2);
     arabic.paint(canvas, Offset(inset, y)); y += arabic.height + 40;
-    translation.paint(canvas, Offset(inset, y)); y += translation.height + 52;
     if (noteTitle != null && noteBody != null) {
       canvas.drawLine(Offset(inset, y - 20), Offset(width - inset, y - 20), Paint()..color = const Color(0xFFD0B67A));
       noteTitle.paint(canvas, Offset(inset, y)); y += noteTitle.height + 12;

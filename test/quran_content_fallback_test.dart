@@ -34,7 +34,7 @@ Map<String, dynamic> _insightsPayload(int page) => {
     'pageNumber': page, 'chapterIds': [], 'juzNumbers': [],
     'hizbNumbers': [], 'rubElHizbNumbers': [], 'rukuNumbers': [],
     'manzilNumbers': [], 'sajdahVerseKeys': [],
-    'translationEn': '', 'translationUr': '', 'verses': [],
+    'translationEn': 'legacy en', 'translationUr': 'legacy ur', 'verses': [],
   }],
   'chapters': [],
 };
@@ -48,6 +48,8 @@ Future<int> _loadText(http.Client client, ReaderAdminConfig config) async {
 Future<int> _loadInsights(http.Client client, ReaderAdminConfig config) async {
   final source = QuranPageInsightsDataSource(client: client);
   await source.initialize(adminConfig: config);
+  expect(source.pages.single.translationEn, isEmpty);
+  expect(source.pages.single.translationUr, isEmpty);
   return source.pages.single.pageNumber;
 }
 

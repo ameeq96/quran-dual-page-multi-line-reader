@@ -84,6 +84,9 @@ void main() {
         [1, 112, 113, 114],
       );
       expect(worshipFiqhHeadNotes.keys.toSet(), worshipSchools.toSet());
+      expect(hanafiPrayerDetails.length, worshipPrayerSteps.length);
+      expect(Uri.parse(hanafiSalahReference.url).host, 'data2.dawateislami.net');
+      expect(Uri.parse(worshipFiqhReference.url).host, 'data2.dawateislami.net');
       for (final text in [
         ...worshipKidsLessons.expand(
           (lesson) => [lesson.title, lesson.description],
@@ -91,6 +94,7 @@ void main() {
         ...worshipWuduSteps.expand((step) => [step.title, step.description]),
         ...worshipPrayerSteps.expand((step) => [step.title, step.description]),
         ...worshipFiqhHeadNotes.values,
+        ...hanafiPrayerDetails,
       ]) {
         expect(
           [text.en, text.ur, text.ar].every((value) => value.trim().isNotEmpty),

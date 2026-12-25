@@ -288,7 +288,7 @@ void main() {
       final options=find.descendant(of:find.byType(Dialog),matching:find.byType(ListTile));
       expect(options,findsOneWidget);
       await tester.tap(options); await tester.pumpAndSettle();
-      final play=find.widgetWithText(FilledButton,tr(context,'Play'));
+      final play=find.byTooltip(tr(context,'Play'));
       await tester.ensureVisible(play); await tester.tap(play); await tester.pump();
       expect(controller.playedJuz,30); expect(controller.plays,0);
       expect(tester.takeException(),isNull);
@@ -348,6 +348,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });
+  test('a failed microphone start never executes early speech', () async {
+    final commands = <ReaderVoiceCommand>[];
+    final voice = ReaderVoiceCommands(startPlatform: (_, result, __) async {
+      result('next page');
+      throw StateError('Start failed');
+    }, stopPlatform: () async {});
+    await voice.start('en-US', commands.add);
+    expect(commands, isEmpty);
+    expect(voice.listening, isFalse);
+    voice.dispose();
+  });
+
+  test('previous Qari survives reopening preferences with translation selected', () async {
+    final prefs = ReaderPreferences();
+    await prefs.savePreviousQariId(7);
+    await prefs.savePreferredReciterId(QuranAudioService.kanzulIman.id);
+    expect(await ReaderPreferences().loadPreviousQariId(), 7);
+    expect(await ReaderPreferences().loadPreferredReciterId(), QuranAudioService.kanzulIman.id);
+  });
+
   testWidgets('microphone diagnostic recognises a command without navigating',
       (tester) async {
     final controller = _ToolsController();
@@ -427,6 +447,39 @@ void main() {
     await tester.pump();
     controller.dispose();
   });
+  for (final language in [ReaderLanguage.english, ReaderLanguage.urdu, ReaderLanguage.arabic]) {
+    testWidgets('audio icons, slider and time order agree in ${language.name}', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = _ToolsController();
+      await mount(tester, Scaffold(body: ReaderAudioContent(controller: controller, showHandle: false)), language);
+      final back = find.byIcon(Icons.replay_10_rounded);
+      final forward = find.byIcon(Icons.forward_10_rounded);
+      await tester.ensureVisible(back);
+      await tester.pumpAndSettle();
+      final slider = find.byType(Slider).first;
+      expect(tester.getCenter(back).dx, lessThan(tester.getCenter(forward).dx));
+      for (final icon in [back, forward, find.byIcon(Icons.bookmarks_outlined), find.byIcon(Icons.stop_rounded)]) {
+        final hit = find.ancestor(of: icon, matching: find.byWidgetPredicate((widget) => widget is IconButton)).first;
+        expect(tester.getSize(hit).shortestSide, greaterThanOrEqualTo(48));
+      }
+      if (language != ReaderLanguage.english) {
+        for (final label in ['Back 10 seconds', 'Forward 10 seconds', 'Audio bookmarks',
+            'Lock reading controls', 'Unlock reading controls', 'Audio position',
+            'Sipara / Juz', 'Choose offline audio']) {
+          expect(ReaderLocalization.instance.translate(label), isNot(label), reason: label);
+        }
+      }
+      expect(Directionality.of(tester.element(slider)), TextDirection.ltr);
+      controller._audio.value = controller._audio.value.copyWith(isBuffering: true);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    });
+  }
+
   testWidgets(
       '10 second controls clamp to real duration without starting playback',
       (tester) async {
@@ -439,7 +492,7 @@ void main() {
             body:
                 ReaderAudioContent(controller: controller, showHandle: false)),
         ReaderLanguage.english);
-    final back = find.text('Back 10 seconds');
+    final back = find.byTooltip('Back 10 seconds');
     await tester.ensureVisible(back);
     await tester.tap(back);
     await tester.pump();
@@ -447,7 +500,7 @@ void main() {
     controller._audio.value =
         controller._audio.value.copyWith(positionMillis: 59000);
     await tester.pump();
-    final forward = find.text('Forward 10 seconds');
+    final forward = find.byTooltip('Forward 10 seconds');
     await tester.ensureVisible(forward);
     await tester.tap(forward);
     await tester.pump();

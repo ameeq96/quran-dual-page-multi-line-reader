@@ -225,7 +225,11 @@ class _ReaderPersonalLearningScreenState extends State<ReaderPersonalLearningScr
           }
           await _recordings.compare(chosen[0].id,chosen[1].id);
         },enabled:_compared.length==2),
-        if(_recordings.playingId!=null) TextButton(onPressed:ReaderAnalyticsService.instance.action('reader_personal_learning_screen.on_pressed_3', _recordings.stopPlayback),child:Text(_t('Stop playback'))),
+        if(_recordings.playingId!=null) Tooltip(
+          message: _t('Stop playback'),
+          excludeFromSemantics: true,
+          child: IconButton(onPressed:ReaderAnalyticsService.instance.action('reader_personal_learning_screen.on_pressed_3', _recordings.stopPlayback),icon: Icon(Icons.stop_rounded, semanticLabel: _t('Stop playback'))),
+        ),
         if(_recordings.errorMessage!=null) Text(_t(_recordings.errorMessage!)),
         if(_recordings.recordings.isEmpty) Text(_t('Save a recording from Voice input to build your practice library.')),
       ],

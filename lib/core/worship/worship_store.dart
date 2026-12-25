@@ -22,7 +22,7 @@ class WorshipStore extends ChangeNotifier {
   bool loaded = false;
   bool _disposed = false;
   String? get fiqh => _data['fiqh'] as String?;
-  bool get includeWitr => _data['includeWitr'] == true;
+  bool get includeWitr => (_data['includeWitr'] as bool?) ?? (fiqh == 'hanafi');
   List<String> get trackedPrayers =>
       diaryPrayers.take(includeWitr ? 6 : 5).toList();
   Map<String, dynamic> get _diary =>

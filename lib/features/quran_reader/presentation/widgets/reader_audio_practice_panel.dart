@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/reader_localization.dart';
 import '../../data/services/quran_audio_service.dart';
+import '../../data/services/reader_companion_store.dart';
+import '../../../../core/storage/reader_profile_store.dart';
 import '../models/reader_audio_state.dart';
 
 Duration? parseReaderAudioTime(String text) {
@@ -60,7 +62,8 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
     super.dispose();
   }
 
-  Future<void> _begin() async {
+  Future<void> _begin({String? reference, Duration? teacherGap}) async {
+    final profile = ReaderProfileStore.instance.activeId;
     try {
       final start = parseReaderAudioTime(_a.text);
       final end = parseReaderAudioTime(_b.text);
@@ -73,7 +76,15 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
           start: start,
           end: end,
           repetitions: _repeats,
-          gap: Duration(seconds: _gapSeconds));
+          gap: teacherGap ?? Duration(seconds: _gapSeconds));
+      if (reference != null && ReaderCompanionStore.validReference(reference)) {
+        final store = ReaderCompanionStore(profileId: profile);
+        try {
+          await store.recordReplay(reference);
+        } catch (_) {
+          if (mounted) setState(() => _error = 'Practice history could not be saved.');
+        } finally { store.dispose(); }
+      }
     } catch (error) {
       if (mounted) {
         setState(() => _error = error is FormatException
@@ -158,8 +169,20 @@ class _ReaderAudioPracticePanelState extends State<ReaderAudioPracticePanel> {
                   OutlinedButton.icon(icon: const Icon(Icons.repeat_one_rounded), label: Text(tr(context, 'Repeat current Ayah')),
                     onPressed: !loaded || range == null || practice.active || practice.busy ? null : () async {
                       _a.text = formatReaderAudioTime(range.start); _b.text = formatReaderAudioTime(range.end);
-                      await _begin();
+                      await _begin(reference: widget.verseKey);
                     }),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.record_voice_over_outlined),
+                    label: Text(tr(context, 'Teacher mode · listen and repeat')),
+                    onPressed: !loaded || range == null || practice.active || practice.busy ? null : () async {
+                      _a.text = formatReaderAudioTime(range.start);
+                      _b.text = formatReaderAudioTime(range.end);
+                      final seconds = ((range.end - range.start).inMilliseconds /
+                          (1000 * widget.service.playbackSpeed)).ceil().clamp(2, 30);
+                      await _begin(reference: widget.verseKey, teacherGap: Duration(seconds: seconds));
+                    }),
+                  Text(tr(context, 'Pause for the length of the Ayah, up to 30 seconds.'),
+                      style: theme.textTheme.bodySmall),
                   Row(children: [
                     Expanded(
                         child: TextField(

@@ -210,8 +210,8 @@ class QuranAiFeatureService {
       results.add(QuranSearchResult(pageNumber: target.pageNumber,
         referencePageNumber: target.referencePageNumber,
         title: '$key - ${verse.chapterName}',
-        snippet: verse.canonical.translationFor(settings.responseLanguage),
-        category: 'Ayah translation', verseKey: key, navigationNote: target.navigationNote));
+        snippet: verse.canonical.arabic,
+        category: 'Ayah', verseKey: key, navigationNote: target.navigationNote));
       if (results.length == 12) break;
     }
     return QuranAiToolResult(tool: QuranAiTool.smartSearch,
@@ -225,7 +225,7 @@ class QuranAiFeatureService {
       selectionLabel: chapterIds.isEmpty ? '' : _searchChapters
         .where((item) => chapterIds.contains(item.id)).map((item) => item.simple).join(', '),
       sourceNotes: [
-        'Search coverage: 6236 canonical Arabic Ayahs, English/Urdu translations, Quranic Corpus roots/POS and 20 study collections. Offline word glosses and pronunciation transliterations cover Al-Fatihah only.',
+        'Search coverage: 6236 canonical Arabic Ayahs, Quranic Corpus roots/POS and 20 study collections. Offline word glosses and pronunciation transliterations cover Al-Fatihah only.',
         for (final item in _searchChapters.where((item) => chapterIds.contains(item.id)))
           'Surah ${item.id}: ${item.simple} (${item.arabic}); ${item.count} Ayahs; revelation place: ${item.revelation}.',
         for (final collection in quranStudyCollections.where((item) => retrieval.collectionIds.contains(item.id)))
@@ -344,8 +344,8 @@ class QuranAiFeatureService {
       hits.add(QuranSearchResult(pageNumber: hit.pageNumber,
         referencePageNumber: hit.referencePageNumber,
         title: '${verse.verseKey} - ${verse.chapterName}',
-        snippet: verse.translationFor(settings.responseLanguage),
-        category: 'Ayah translation', verseKey: verse.verseKey,
+        snippet: verse.arabic,
+        category: 'Ayah', verseKey: verse.verseKey,
         navigationNote: hit.navigationNote));
     }
     final notes = <String>[

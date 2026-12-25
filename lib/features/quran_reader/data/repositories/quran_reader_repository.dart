@@ -1,3 +1,4 @@
+import '../../../../core/services/reader_content_sync.dart';
 import '../../../../core/services/reader_search_matcher.dart';
 import 'dart:collection';
 
@@ -74,6 +75,9 @@ class QuranReaderRepository {
   final LinkedHashMap<String, List<QuranSearchResult>> _ayahSearchCache =
       LinkedHashMap<String, List<QuranSearchResult>>();
   Future<void>? _supplementalContentWarmFuture;
+  ReaderAdminConfig? _appliedEditionConfig;
+
+  bool _syncStarted = false;
 
   Future<ReaderLaunchState> loadLaunchState() async {
     final settingsFuture = _preferences.loadSettings();
@@ -89,6 +93,7 @@ class QuranReaderRepository {
       config: effectiveAdminConfig,
     );
     _assetResolver.applyRemoteConfig(effectiveAdminConfig);
+    _appliedEditionConfig = effectiveAdminConfig;
     await _assetResolver.initialize();
     if (effectiveAdminConfig.hasEditionControls &&
         !_assetResolver.hasAssetsForEdition(settings.mushafEdition)) {
@@ -115,6 +120,11 @@ class QuranReaderRepository {
       settings = settings.copyWith(preferImageMode: true);
       await _preferences.saveLastPageNumber(initialPageNumber);
       await _preferences.saveSettings(settings);
+    }
+    if (!_syncStarted && adminConfigBaseUrl == 'https://quran.opplexify.com') {
+      _syncStarted = true;
+      ReaderContentSync.instance.translationsChanged.addListener(_clearResolvedPageCaches);
+      ReaderContentSync.instance.start();
     }
     return ReaderLaunchState(
       initialPageNumber: clampPage(
@@ -1199,6 +1209,19 @@ class QuranReaderRepository {
     return _preferences.saveExperienceSettings(settings);
   }
 
+  Future<ReaderAdminConfig?> refreshHomeEditions({bool retry = false}) async {
+    final config = await (retry
+        ? _adminConfigService.loadConfig(forceRefresh: true)
+        : _adminConfigService.launchRefresh);
+    if (config == null || config.source != ReaderAdminConfigSource.live ||
+        identical(config, _appliedEditionConfig) ||
+        !identical(config, _adminConfigService.currentConfig)) return null;
+    _assetResolver.applyRemoteConfig(config);
+    _appliedEditionConfig = config;
+    _clearResolvedPageCaches();
+    return config;
+  }
+
   Future<ReaderAdminConfig> refreshAdminConfig() async {
     final config = await _adminConfigService.loadConfig(forceRefresh: true);
     final effectiveConfig = await _initializeNavigationConfig(
@@ -1207,6 +1230,7 @@ class QuranReaderRepository {
       forceRefresh: true,
     );
     _assetResolver.applyRemoteConfig(effectiveConfig);
+    _appliedEditionConfig = effectiveConfig;
     _clearResolvedPageCaches();
     return effectiveConfig;
   }
@@ -1357,6 +1381,11 @@ class QuranReaderRepository {
   }
 
   void dispose() {
+    if (_syncStarted) {
+      ReaderContentSync.instance.translationsChanged.removeListener(_clearResolvedPageCaches);
+      ReaderContentSync.instance.stop();
+      _syncStarted = false;
+    }
     _assetResolver.dispose();
     _adminConfigService.dispose();
     _remoteContentService.dispose();
@@ -1558,29 +1587,24 @@ class QuranReaderRepository {
       return null;
     }
 
-    final normalizedPage = QuranConstants.clampPage(
-      pageNumber,
-      totalPages: totalPagesForEdition(edition),
-    );
+    final total = totalPagesForEdition(edition);
+    final normalizedPage = QuranConstants.clampPage(pageNumber, totalPages: total);
+    var startPage = _navigationAnchorPageForImportedPage(edition, entries.first.tajScanStartPage);
     for (var index = 0; index < entries.length; index += 1) {
-      final entry = entries[index];
-      final startPage = _navigationAnchorPageForImportedPage(
-        edition,
-        entry.tajScanStartPage,
-      );
       final nextStartPage = index + 1 < entries.length
           ? _navigationAnchorPageForImportedPage(
               edition,
               entries[index + 1].tajScanStartPage,
             )
-          : totalPagesForEdition(edition) + 1;
+          : total + 1;
       final endPage = QuranConstants.clampPage(
         nextStartPage - 1,
-        totalPages: totalPagesForEdition(edition),
+        totalPages: total,
       );
       if (normalizedPage >= startPage && normalizedPage <= endPage) {
-        return entry;
+        return entries[index];
       }
+      startPage = nextStartPage;
     }
     return null;
   }
@@ -1594,29 +1618,24 @@ class QuranReaderRepository {
       return null;
     }
 
-    final normalizedPage = QuranConstants.clampPage(
-      pageNumber,
-      totalPages: totalPagesForEdition(edition),
-    );
+    final total = totalPagesForEdition(edition);
+    final normalizedPage = QuranConstants.clampPage(pageNumber, totalPages: total);
+    var startPage = _navigationAnchorPageForImportedPage(edition, entries.first.tajScanStartPage);
     for (var index = 0; index < entries.length; index += 1) {
-      final entry = entries[index];
-      final startPage = _navigationAnchorPageForImportedPage(
-        edition,
-        entry.tajScanStartPage,
-      );
       final nextStartPage = index + 1 < entries.length
           ? _navigationAnchorPageForImportedPage(
               edition,
               entries[index + 1].tajScanStartPage,
             )
-          : totalPagesForEdition(edition) + 1;
+          : total + 1;
       final endPage = QuranConstants.clampPage(
         nextStartPage - 1,
-        totalPages: totalPagesForEdition(edition),
+        totalPages: total,
       );
       if (normalizedPage >= startPage && normalizedPage <= endPage) {
-        return entry;
+        return entries[index];
       }
+      startPage = nextStartPage;
     }
     return null;
   }
@@ -1766,25 +1785,17 @@ class QuranReaderRepository {
       return surahs;
     }
 
-    final results = surahs
-        .where(
-          (surah) => _matchesSearchQuery(<String>[
-            surah.id.toString(),
-            surah.nameSimple,
-            surah.nameComplex,
-            surah.nameArabic,
-            surah.translatedName,
-          ], normalizedQuery),
-        )
-        .toList(growable: false);
-
-    results.sort(
-      (left, right) => _surahSearchScore(
-        right,
-        normalizedQuery,
-      ).compareTo(_surahSearchScore(left, normalizedQuery)),
+    return ReaderSearchMatcher.rank(
+      surahs,
+      normalizedQuery,
+      (surah) => <String>[
+        surah.id.toString(),
+        surah.nameSimple,
+        surah.nameComplex,
+        surah.nameArabic,
+        surah.translatedName,
+      ],
     );
-    return results;
   }
 
   List<QuranJuzNavigationEntry> _searchJuzsLocal(String query) {
@@ -1793,23 +1804,15 @@ class QuranReaderRepository {
       return juzs;
     }
 
-    final results = juzs
-        .where(
-          (juz) => _matchesSearchQuery(<String>[
-            juz.number.toString(),
-            juz.name,
-            juz.nameArabic,
-          ], normalizedQuery),
-        )
-        .toList(growable: false);
-
-    results.sort(
-      (left, right) => _juzSearchScore(
-        right,
-        normalizedQuery,
-      ).compareTo(_juzSearchScore(left, normalizedQuery)),
+    return ReaderSearchMatcher.rank(
+      juzs,
+      normalizedQuery,
+      (juz) => <String>[
+        juz.number.toString(),
+        juz.name,
+        juz.nameArabic,
+      ],
     );
-    return results;
   }
 
   List<QuranNavigationMarker> _searchMarkersLocal(
@@ -1838,42 +1841,11 @@ class QuranReaderRepository {
         .toList(growable: false);
   }
 
-  int _surahSearchScore(
-    QuranSurahNavigationEntry surah,
-    String normalizedQuery,
-  ) {
-    return _searchScore(<String>[
-      surah.id.toString(),
-      surah.nameSimple,
-      surah.nameComplex,
-      surah.nameArabic,
-      surah.translatedName,
-    ], normalizedQuery);
-  }
-
-  int _juzSearchScore(
-    QuranJuzNavigationEntry juz,
-    String normalizedQuery,
-  ) {
-    return _searchScore(<String>[
-      juz.number.toString(),
-      juz.name,
-      juz.nameArabic,
-    ], normalizedQuery);
-  }
-
   bool _matchesSearchQuery(
     List<String> candidates,
     String normalizedQuery,
   ) {
     return ReaderSearchMatcher.score(normalizedQuery, candidates) > 0;
-  }
-
-  int _searchScore(
-    List<String> candidates,
-    String normalizedQuery,
-  ) {
-    return ReaderSearchMatcher.score(normalizedQuery, candidates);
   }
 
   String _normalizeSearchQuery(String value) {

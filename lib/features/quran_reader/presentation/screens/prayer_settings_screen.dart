@@ -11,6 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../../app/prayer_translations.dart';
+import '../../../../app/reader_messages.dart';
+import '../../../../core/daily/hijri_calendar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../app/reader_localization.dart';
 import '../../../../core/prayer/prayer_calculator.dart';
 import '../../../../core/prayer/prayer_models.dart';
@@ -31,7 +34,17 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
   int _selectedTab = 0;
   final _service = PrayerReminderService.instance;
   Timer? _clock;
+  final _countdownTick = ValueNotifier<int>(0);
   double? _volumeDraft;
+  static const _offsetKey = 'prayer.calendar.offset';
+  int _calendarOffset = 0;
+  int _calendarDay = 0;
+  Future<void> _readOffset() async {
+    try {
+      final offset = (await SharedPreferences.getInstance()).getInt(_offsetKey);
+      if (mounted && offset != null) setState(() => _calendarOffset = offset.clamp(-2, 2));
+    } catch (_) {}
+  }
   Future<bool> _voiceHandler(ReaderVoiceIntent intent) async {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true || _service.busy || intent.target != 'currentLocation') return false;
     await _report(_service.useLocation()); return true;
@@ -40,12 +53,15 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
   @override
   void initState() {
     super.initState();
+    unawaited(_readOffset());
     ReaderVoiceCommands.registerReader(_voiceHandler);
     unawaited(_service.initialize(baseUrl: widget.baseUrl).then((_) async {
       if (mounted && widget.requestLocation && ModalRoute.of(context)?.isCurrent == true) await _report(_service.useLocation());
     }));
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted && _selectedTab == 0 && _service.nextEvent != null) {
+        _countdownTick.value++;
+      }
     });
   }
 
@@ -54,6 +70,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
     ReaderVoiceCommands.unregisterReader(_voiceHandler);
     _tabs.dispose();
     _clock?.cancel();
+    _countdownTick.dispose();
     super.dispose();
   }
 
@@ -162,6 +179,8 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
                             _timesCard(theme),
                           if (_selectedTab == 1) _audioCard(),
                           if (_selectedTab == 2) _customCard(),
+                          if (_selectedTab == 2) _calendar(),
+                          if (_selectedTab == 2) _travelAndMosque(),
                           if (_selectedTab == 2 && _service.isAndroid) _permissionsCard(),
                           if (_selectedTab == 2 && _service.isWeb) _backgroundCard(),
                         ],
@@ -503,9 +522,12 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
             ),
             if (next != null) ...[
               const SizedBox(height: 6),
-              Text(
-                _t('In {time}', args: {'time': _countdown(next.atUtc)}),
-                style: theme.textTheme.bodyLarge,
+              ValueListenableBuilder<int>(
+                valueListenable: _countdownTick,
+                builder: (context, tick, child) => Text(
+                  _t('In {time}', args: {'time': _countdown(next.atUtc)}),
+                  style: theme.textTheme.bodyLarge,
+                ),
               ),
             ],
           ],
@@ -544,11 +566,14 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(width: 6),
-              Switch.adaptive(
-                value: rule.enabled,
-                onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_rule', _service.busy
-                    ? null
-                    : (value) => _saveRule(id, rule.copyWith(enabled: value))),
+              Semantics(
+                label: _t(id.label),
+                child: Switch.adaptive(
+                  value: rule.enabled,
+                  onChanged: ReaderAnalyticsService.instance.change('prayer_settings_screen.save_rule', _service.busy
+                      ? null
+                      : (value) => _saveRule(id, rule.copyWith(enabled: value))),
+                ),
               ),
             ],
           ),
@@ -585,7 +610,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
                   initialValue: rule.sound,
                   isExpanded: true,
                   decoration: InputDecoration(
-                    labelText: _t('Sound'),
+                    labelText: '${_t(id.label)} · ${_t('Sound')}',
                     isDense: true,
                   ),
                   items: [
@@ -607,7 +632,7 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
               TextButton.icon(
                 onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_4', _service.busy ? null : () => _editPrayer(id)),
                 icon: const Icon(Icons.tune_rounded, size: 18),
-                label: Text(_t('Edit')),
+                label: Text(_t('Edit'), semanticsLabel: '${_t('Edit')} ${_t(id.label)}'),
               ),
             ],
           ),
@@ -751,10 +776,13 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
             label: Text(_t('Fajr Azan')),
           ),
           if (_service.playing)
-            FilledButton.tonalIcon(
-              onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_9', _service.stop),
-              icon: const Icon(Icons.stop_rounded),
-              label: Text(_t('Stop')),
+            Tooltip(
+              message: _t('Stop'),
+              excludeFromSemantics: true,
+              child: IconButton.filledTonal(
+                onPressed: ReaderAnalyticsService.instance.action('prayer_settings_screen.on_pressed_9', _service.stop),
+                icon: Icon(Icons.stop_rounded, semanticLabel: _t('Stop')),
+              ),
             ),
         ],
       ),
@@ -766,6 +794,97 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
     ]);
   }
 
+  Future<void> _mosqueTimer() async {
+    const channel = MethodChannel('com.opplexify.quranpakdualpagereader/readerTools');
+    try {
+      final status = await channel.invokeMethod<String>('mosqueTimer', -1);
+      if (!mounted) return;
+      final permission = status == 'permission';
+      final active = status == 'active';
+      if (!permission && !active && status != 'off') {
+        _message(tr(context, 'Unavailable'));
+        return;
+      }
+      final choice = await showDialog<int>(context: context, builder: (dialog) => AlertDialog(
+        scrollable: true, title: Text(tr(dialog, 'Mosque timer')),
+        content: Text(tr(dialog, permission ? 'Allow Do Not Disturb access, then return and choose a duration.'
+          : active ? 'Mosque timer is active.' : 'Silence calls and notifications. Alarms can still sound.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(tr(dialog, 'Cancel'))),
+          if (permission || active)
+            FilledButton(onPressed: () => Navigator.pop(dialog, active ? 0 : -2),
+              child: Text(tr(dialog, active ? 'Stop' : 'Settings')))
+          else for (final n in const [15, 30, 60])
+            FilledButton(onPressed: () => Navigator.pop(dialog, n),
+              child: Text(tr(dialog, '{n} minutes', args: {'n': '$n'}))),
+        ]));
+      if (!mounted || choice == null) return;
+      if (choice == -2 && await channel.invokeMethod<bool>('mosquePermission') == true) return;
+      final result = choice == -2 ? 'error' : await channel.invokeMethod<String>('mosqueTimer', choice);
+      if (mounted) _message(tr(context, result == 'active' ? 'Mosque timer is active.'
+          : result == 'off' ? 'Mosque timer stopped.' : result == 'alarm'
+          ? 'Allow exact alarms to end the timer on time.' : 'Unavailable'));
+    } catch (_) {
+      if (mounted) _message(tr(context, 'Unavailable'));
+    }
+  }
+
+  Widget _travelAndMosque() => _section(tr(context, 'Travel and mosque'), Icons.travel_explore, [
+    Text(tr(context, 'Update prayer times for your current location when travelling.')),
+    OutlinedButton.icon(icon: const Icon(Icons.my_location),
+      label: Text(_t('Use current location')),
+      onPressed: _service.busy ? null : () => _report(_service.useLocation())),
+    if (_service.isAndroid) OutlinedButton.icon(icon: const Icon(Icons.timer_outlined),
+      label: Text(tr(context, 'Mosque timer')), onPressed: _mosqueTimer),
+    if (_service.isAndroid) OutlinedButton.icon(icon: const Icon(Icons.notifications_off_outlined),
+      label: Text(tr(context, 'Mosque · open Do Not Disturb settings')),
+      onPressed: () async {
+        try {
+          if (await const MethodChannel('com.opplexify.quranpakdualpagereader/readerTools')
+              .invokeMethod<bool>('mosqueSettings') == true) return;
+        } catch (_) {}
+        if (mounted) _message(tr(context, 'Unavailable'));
+      }),
+  ]);
+
+  Widget _calendar() {
+    final now = _service.settings.location == null ? DateTime.now() :
+        tz.TZDateTime.from(DateTime.now(), PrayerCalculator.zone(_service.settings));
+    final day = DateTime(now.year, now.month, now.day + _calendarDay);
+    final h = HijriCalendar.fromGregorian(DateTime(day.year, day.month, day.day + _calendarOffset));
+    final labels = ReaderMessages.of(context);
+    final event = switch ((h.month, h.day)) {
+      (9, 1) => 'Ramadan', (10, 1) => 'Eid al-Fitr', (12, 9) => 'Day of Arafah',
+      (12, 10) => 'Eid al-Adha', (1, 10) => 'Ashura', _ => null,
+    };
+    return _section(tr(context, 'Hijri calendar'), Icons.date_range, [
+      Text(MaterialLocalizations.of(context).formatFullDate(day)),
+      Text(labels.hijriDate(day: h.day, month: h.month, year: h.year),
+          style: Theme.of(context).textTheme.titleLarge),
+      if (event != null) Text(tr(context, event)),
+      Text(labels.hijriCalculatedNote),
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        IconButton(tooltip: tr(context, 'Previous'), onPressed: _calendarDay <= -365 ? null :
+          () => setState(() => _calendarDay--), icon: const Icon(Icons.arrow_back)),
+        TextButton(onPressed: () => setState(() => _calendarDay = 0), child: Text(tr(context, 'Today'))),
+        IconButton(tooltip: tr(context, 'Next'), onPressed: _calendarDay >= 365 ? null :
+          () => setState(() => _calendarDay++), icon: const Icon(Icons.arrow_forward)),
+      ]),
+      Text(tr(context, 'Moon sighting adjustment · calendar only')),
+      Wrap(spacing: 8, children: [for (var i = -2; i <= 2; i++)
+        ChoiceChip(label: Text(i > 0 ? '+$i' : '$i'), selected: _calendarOffset == i,
+          onSelected: (_) async {
+            try {
+              if (await (await SharedPreferences.getInstance()).setInt(_offsetKey, i) && mounted) {
+                setState(() => _calendarOffset = i);
+              }
+            } catch (_) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'Unable to save settings.'))));
+            }
+          })]),
+    ]);
+  }
+
   Widget _customCard() {
     final reminders = _service.settings.customReminders;
     return _section('Custom reminders', Icons.add_alarm_rounded, [
@@ -774,6 +893,14 @@ class _PrayerSettingsScreenState extends State<PrayerSettingsScreen> with Single
           'Add up to 10 daily or weekly reminders in your selected time zone.',
         ),
       ),
+      OutlinedButton.icon(icon: const Icon(Icons.event_repeat),
+        label: Text(tr(context, 'Friday · Al-Kahf and Durood')),
+        onPressed: _service.busy || reminders.length >= 10 ? null : () {
+          final label = tr(context, 'Al-Kahf and Durood');
+          final existing = reminders.where((r) => r.label == label && r.weekdays.length == 1 && r.weekdays.first == DateTime.friday).firstOrNull;
+          _editCustom(existing ?? CustomPrayerReminder(id: PrayerReminderService.newCustomId(),
+            label: label, minutes: 540, weekdays: const [DateTime.friday], enabled: true, sound: 'tone'));
+        }),
       if (reminders.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),

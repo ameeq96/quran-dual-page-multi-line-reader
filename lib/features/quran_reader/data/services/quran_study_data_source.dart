@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../../core/services/reader_content_sync.dart';
 import '../../domain/models/quran_study_models.dart';
 
 class QuranStudyDataSource {
@@ -23,7 +24,7 @@ class QuranStudyDataSource {
 
   static const corpusSource = 'https://corpus.quran.com';
   static const corpusNotice = 'Quranic Arabic Corpus (morphology v0.4), Copyright (C) 2011 Kais Dukes; GNU GPL with terms of use. Arabic text: Tanzil.info (Uthmani v1.0.2), Copyright (C) 2008-2009; CC BY-ND 3.0. The original data and copyright notices are bundled unchanged.';
-  static const translationNotice = 'Verse translations: bundled Quran.com resources 84 (English) and 97 (Urdu).';
+  static const translationNotice = 'Kanzul Iman · Khazain-ul-Irfan · Sirat-ul-Jinan — https://www.dawateislami.net/quran';
 
   int get verseCount => _words.length;
   Iterable<String> get references => _words.keys;
@@ -66,19 +67,26 @@ class QuranStudyDataSource {
     return List<String>.unmodifiable(references);
   }
 
+  String? _translationVersion;
+
   QuranStudyVerse verse(String reference) {
     final key = reference.trim();
     final words = _words[key];
     final translation = _verses[key];
     if (words == null || translation == null) throw const FormatException('Enter a valid Surah:Ayah reference.');
+    final sync = ReaderContentSync.instance;
+    if (_translationVersion != sync.translationVersion) {
+      _online.clear();
+      _translationVersion = sync.translationVersion;
+    }
     final cached = _online[key];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(hours: 1)) return cached.verse;
     _online.remove(key);
     final glosses = _glosses[key] as List?;
     return QuranStudyVerse(reference: key,
       chapterName: _chapters[translation['chapterId']] ?? '',
-      english: _plain(translation['translationEn'] as String? ?? ''),
-      urdu: _plain(translation['translationUr'] as String? ?? ''),
+      english: '',
+      urdu: '',
       words: List.unmodifiable(words.map((word) {
         if (glosses == null || glosses.length != words.length) return word;
         final gloss = glosses[word.position - 1] as List;

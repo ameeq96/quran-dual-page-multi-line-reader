@@ -248,6 +248,7 @@ class _ReaderListeningToolsScreenState extends State<ReaderListeningToolsScreen>
               }
             },
             child: Text(_t('Skip guide'))),
+        Text(_t('Hold the microphone to hear available controls. Hold again to stop.')),
         Text(_t(
             'The guide uses an installed local device voice. Quran recitation uses original recordings.')),
       ];
@@ -306,6 +307,17 @@ class _ReaderListeningToolsScreenState extends State<ReaderListeningToolsScreen>
                         }),
                       ]))),
       ];
+  Future<void> _duplicates() => _run(() async {
+    final groups = await widget.controller.audioPracticeService.duplicateDownloads();
+    if (!_active || !mounted) return;
+    await showDialog<void>(context: context, builder: (dialog) => AlertDialog(
+      title: Text(_t('Check duplicate audio')),
+      content: SingleChildScrollView(child: Text(groups.isEmpty ? _t('No identical audio files found.') :
+        [_t('Identical recordings · Qari:Surah'), ...groups.map((g) => g.join(' = ')),
+          _t('Manage individual audio downloads in Travel mode. Reading progress and bookmarks are kept separately.')].join('\n\n'))),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(_t('Done')))]));
+  });
+
   Future<void> _showAudioStorage() => _run(() async {
     final files = await widget.controller.audioPracticeService.downloadedAudioFiles();
     if (!_active || !mounted) return;
@@ -325,6 +337,7 @@ class _ReaderListeningToolsScreenState extends State<ReaderListeningToolsScreen>
 
   List<Widget> _offlineContent() => [
         _button('Saved audio storage', _showAudioStorage),
+        _button('Check duplicate audio', _duplicates),
         Text(_t(
             'Choose Surahs and a Qari in Travel mode, download them, then check saved audio here.')),
         const SizedBox(height: 16),
@@ -538,19 +551,27 @@ class _ReaderListeningToolsScreenState extends State<ReaderListeningToolsScreen>
                             alignment: WrapAlignment.center,
                             spacing: 12,
                             children: [
-                              OutlinedButton(
-                                  onPressed:
-                                      widget.controller.audioState.isPlaying
-                                          ? widget.controller.pauseAudio
-                                          : null,
-                                  child: Text(_t('Pause'))),
-                              OutlinedButton(
-                                  onPressed: widget.controller.audioState
-                                              .currentChapterId !=
-                                          null
-                                      ? widget.controller.stopAudio
-                                      : null,
-                                  child: Text(_t('Stop'))),
+                              Tooltip(
+                                message: _t('Pause'),
+                                excludeFromSemantics: true,
+                                child: IconButton(
+                                    onPressed:
+                                        widget.controller.audioState.isPlaying
+                                            ? widget.controller.pauseAudio
+                                            : null,
+                                    icon: Icon(Icons.pause_rounded, semanticLabel: _t('Pause'))),
+                              ),
+                              Tooltip(
+                                message: _t('Stop'),
+                                excludeFromSemantics: true,
+                                child: IconButton(
+                                    onPressed: widget.controller.audioState
+                                                .currentChapterId !=
+                                            null
+                                        ? widget.controller.stopAudio
+                                        : null,
+                                    icon: Icon(Icons.stop_rounded, semanticLabel: _t('Stop'))),
+                              ),
                             ])))),
           )));
 }

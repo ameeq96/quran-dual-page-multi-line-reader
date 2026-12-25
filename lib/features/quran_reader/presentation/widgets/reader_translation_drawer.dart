@@ -7,6 +7,31 @@ import '../../../../app/reader_localization.dart';
 import '../controllers/quran_reader_controller.dart';
 import 'reader_app_bar.dart';
 
+class ReaderStudySources extends StatelessWidget {
+  const ReaderStudySources({super.key, this.urdu, this.tafsir = false});
+  final bool? urdu;
+  final bool tafsir;
+
+  @override
+  Widget build(BuildContext context) {
+    final language = ReaderLocalizationScope.of(context).language;
+    final instruction = switch (language) {
+      ReaderLanguage.urdu => 'کنز الایمان کے لیے قرآن ایڈیشن کھولیں یا دعوتِ اسلامی کا لنک کاپی کریں۔',
+      ReaderLanguage.arabic => 'اختر طبعة كنز الإيمان أو انسخ رابط دعوة إسلامي.',
+      _ => 'Choose the Kanzul Iman edition or copy a Dawat-e-Islami link.',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(instruction),
+      if (urdu != false || tafsir)
+        const SelectableText('Kanzul Iman · Khazain-ul-Irfan (اردو)\nhttps://www.dawateislami.net/bookslibrary/ur/al-quran-ul-kareem-kanzul-iman-ma-khazain-ul-irfan', textDirection: TextDirection.ltr),
+      if (urdu != true && !tafsir)
+        const SelectableText('Kanzul Iman · English\nhttps://www.dawateislami.net/bookslibrary/en/english-translation-kanz-ul-iman', textDirection: TextDirection.ltr),
+      if (urdu == null || tafsir)
+        const SelectableText('Sirat-ul-Jinan\nhttps://www.dawateislami.net/quran', textDirection: TextDirection.ltr),
+    ]);
+  }
+}
+
 enum _DrawerPane {
   english('English'),
   urdu('Urdu');
@@ -166,8 +191,10 @@ class _ReaderTranslationDrawerState extends State<ReaderTranslationDrawer> {
                                 maxHeight: widget.compact ? 120 : 160,
                               ),
                               child: SingleChildScrollView(
-                                child: SelectableText(
-                                  translation.isEmpty ? tr(context, 'Translation is unavailable for this page.') : translation,
+                                child: translation.isEmpty
+                                    ? ReaderStudySources(urdu: _pane == _DrawerPane.urdu)
+                                    : SelectableText(
+                                  translation,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     height: AppTheme.scriptLineHeight(1.6),
                                   ),

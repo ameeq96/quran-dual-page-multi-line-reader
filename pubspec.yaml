@@ -82,6 +82,10 @@ flutter:
   assets:
     - assets/quran_pages/
     - assets/prayer_audio/
+    - assets/fonts/Outfit-OFL.txt
+    - assets/fonts/WorkSans-OFL.txt
+    - assets/fonts/NotoNastaliqUrdu-OFL.txt
+    - assets/fonts/NotoNaskhArabic-OFL.txt
     - assets/asset_packs/16_line/mobile-app-source/
 
   # Brand typefaces (SIL Open Font License, see assets/fonts/*-OFL.txt).

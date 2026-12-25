@@ -7,7 +7,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/reader_localization.dart';
 import '../../../../core/services/reader_file_export.dart';
-import '../../../../core/services/browser_file_store.dart';
 import '../../../../core/storage/reader_profile_store.dart';
 import '../../data/services/reader_companion_store.dart';
 import '../../data/services/quran_study_data_source.dart';
@@ -39,7 +38,6 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
   ReaderOfflineAuditReport? _readiness;
   String? _readinessSelection;
   String get _selection => '$_reciter|${_edition.storageValue}|$_includeScans|${_store.travelChapters.join(",")}';
-  bool _webScansReady = false;
   bool _busy = false;
   bool _stopRequested = false;
   String? _activity;
@@ -47,8 +45,10 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
   bool get _activeProfile => _store.profileId == ReaderProfileStore.instance.activeId;
   Future<void> _initialize() async {
     await _store.load();
-    _reciter = widget.controller.audioState.selectedReciter?.id ??
-        (widget.controller.reciters.isEmpty ? null : widget.controller.reciters.first.id);
+    final reciters = widget.controller.reciters;
+    final selected = widget.controller.audioState.selectedReciter?.id;
+    _reciter = reciters.any((qari) => qari.id == selected)
+        ? selected : reciters.firstOrNull?.id;
     await _refreshAudio();
   }
   Future<void> _refreshAudio() async {
@@ -95,11 +95,11 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
     final chapters = List<int>.from(_store.travelChapters);
     if (_includeScans && kIsWeb && widget.controller.isBundledPackForEdition(_edition)) {
       while (mounted && _activeProfile && !_stopRequested) {
-        final progress = await BrowserFileStore.instance.cacheBundledQuranBatch();
+        final progress = await widget.controller.cacheBundledScanBatch();
         if (!mounted || !_activeProfile) return;
         setState(() => _activity = '${_t('Saving Quran scans')}: ${progress['completed']}/${progress['total']}');
         if (progress['state'] == 'paused') throw StateError('Browser cache paused. Check connection and free space.');
-        if (progress['state'] == 'ready') { setState(() => _webScansReady = true); break; }
+        if (progress['state'] == 'ready') break;
       }
     } else if (_includeScans && !widget.controller.isMushafEditionStoredOffline(_edition)) {
       setState(() => _activity = _t('Saving the complete scan edition'));
@@ -134,11 +134,10 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
       audio: tracks, cancelled: () => !mounted || !_activeProfile || _stopRequested,
       onProgress: (done, total) { if (mounted && _activeProfile) setState(() => _activity = '${_t('Checking saved files')}: $done/$total'); });
     if (!mounted || !_activeProfile || _stopRequested) return;
-    final translations = await audit.checkTranslations({for (final id in chapters) id: widget.controller.chapterForId(id)?.versesCount ?? 0});
     if (!mounted || !_activeProfile || _stopRequested || selection != _selection) return;
     setState(() {
       _readinessSelection = selection;
-      _readiness = ReaderOfflineAuditReport(List.unmodifiable([...report.rows, ...translations, ...missingEdition]), expected: report.expected + translations.length + missingEdition.length, cancelled: report.cancelled);
+      _readiness = ReaderOfflineAuditReport(List.unmodifiable([...report.rows, ...missingEdition]), expected: report.expected + missingEdition.length, cancelled: report.cancelled);
     });
   });
   String _readinessLabel(ReaderOfflineAuditRow row) {
@@ -174,7 +173,7 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
       const SizedBox(height: 12),
       OutlinedButton.icon(onPressed: _busy || chapters.isEmpty || _reciter == null ? null : _checkTravelReadiness,
         icon: const Icon(Icons.fact_check_outlined), label: Text(_t('Check offline readiness'))),
-      Text(_t('Checks saved scans, selected audio and bundled English/Urdu translations without downloading. Recheck after changing files.')),
+      Text(_t('Checks saved scans and selected audio.')),
       if (_readiness != null && _readinessSelection == _selection) ...[
         Text(_t(_readiness!.complete ? 'Selected files passed the offline test.' : 'Some files need attention.')),
         Text('${_t('Ready')}: ${_readiness!.rows.where((row) => row.ready).length}/${_readiness!.expected}'),
@@ -184,8 +183,7 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
         Text(_t('File checks do not guarantee browser startup or background audio. Test once with your connection off.')),
       ],
 
-      if (_includeScans) Text(_t((kIsWeb && widget.controller.isBundledPackForEdition(_edition)
-        ? _webScansReady : widget.controller.isMushafEditionStoredOffline(_edition)) ? 'Scans ready offline' : 'Scan cache not verified yet')),
+      if (_includeScans) Text(_t(widget.controller.isMushafEditionStoredOffline(_edition) ? 'Scans ready offline' : 'Scan cache not verified yet')),
       SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(_t('Include Quran scans')),
         value: _includeScans, onChanged: ReaderAnalyticsService.instance.change('reader_companion_screen.on_changed_2', _busy ? null : (value) => setState(() => _includeScans = value))),
       if (_includeScans) ReaderSearchableDropdown<MushafEdition>(initialValue: edition, isExpanded: true,
@@ -205,7 +203,11 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
           await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => QuranAssetPacksScreen(controller: widget.controller)));
           if (mounted) await _refreshAudio();
         }), child: Text(_t('Manage Quran editions'))),
-        TextButton(onPressed: ReaderAnalyticsService.instance.action('reader_companion_screen.run_3', _busy ? null : () => _run(_refreshAudio)), child: Text(_t('Refresh'))),
+        Tooltip(
+          message: _t('Refresh'),
+          excludeFromSemantics: true,
+          child: IconButton(onPressed: ReaderAnalyticsService.instance.action('reader_companion_screen.run_3', _busy ? null : () => _run(_refreshAudio)), icon: Icon(Icons.refresh_rounded, semanticLabel: _t('Refresh'))),
+        ),
       ]),
       const SizedBox(height: 12),
       Text(_t('Headphone Play/Pause controls recitation. Next/Previous uses this downloaded playlist when your device supports media buttons.')),
@@ -219,10 +221,67 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
         SimpleDialogOption(onPressed: ReaderAnalyticsService.instance.action('reader_companion_screen.on_pressed_8', () => Navigator.pop(context, i)), child: Row(children: [Icon(_hifzIcons[i]), const SizedBox(width: 12), Flexible(child: Text(_t(_hifzLabels[i])))]))]));
     if (status != null && mounted) await _run(() => _store.setHifz(chapter, status));
   }
+  Future<void> _lesson(String reference, {bool kids = false}) => _run(() async {
+    await _study.initialize();
+    if (!mounted || !_activeProfile) return;
+    final chapter = int.parse(reference.split(':').first);
+    var ayah = int.parse(reference.split(':').last);
+    final count = ReaderCompanionStore.chapterVerseCounts[chapter - 1];
+    var visible = kids;
+    final title = _chapterName(chapter);
+    final controller = widget.controller;
+    final listen = await showDialog<bool>(context: context, builder: (dialog) => StatefulBuilder(
+      builder: (context, update) {
+        final key = '$chapter:$ayah';
+        return AlertDialog(
+          title: Text('$title · $key'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (visible) SelectableText(_study.verse(key).arabic, textDirection: TextDirection.rtl,
+              style: TextStyle(fontSize: kids ? 32 : 26, height: 1.9))
+            else Text(_t('Recite from memory, then check the original text.')),
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: () => update(() => visible = !visible),
+              child: Text(_t(visible ? 'Hide Ayah' : 'Show Ayah'))),
+            if (kids && controller.chapters.any((c) => c.id == chapter))
+              FilledButton.icon(icon: const Icon(Icons.headphones), label: Text(_t('Listen to Surah')),
+                onPressed: () => Navigator.pop(dialog, true)),
+          ])),
+          actions: [
+            IconButton(tooltip: _t('Previous'), icon: const Icon(Icons.arrow_back),
+              onPressed: ayah == 1 ? null : () => update(() { ayah--; visible = kids; })),
+            IconButton(tooltip: _t('Next'), icon: const Icon(Icons.arrow_forward),
+              onPressed: ayah == count ? null : () => update(() { ayah++; visible = kids; })),
+            TextButton(onPressed: () => Navigator.pop(dialog), child: Text(_t('Close'))),
+          ]);
+      }));
+    if (listen == true && mounted && _activeProfile) {
+      await controller.selectAudioChapter(controller.chapters.firstWhere((c) => c.id == chapter));
+      if (mounted && _activeProfile) await controller.playSelectedSurah(forceReload: true);
+    }
+  });
+
   Widget _hifz() {
     final values = _store.hifz;
+    final repeated = _store.replays.entries.where((e) => e.value >= 2).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     final colors = [Theme.of(context).colorScheme.outline, Colors.blue, Colors.orange, Theme.of(context).colorScheme.primary];
     return _page([
+      ExpansionTile(title: Text(_t('Kids mode')), leading: const Icon(Icons.child_care),
+        children: [for (final id in [1, 108, 112, 113, 114])
+          ListTile(title: Text(_chapterName(id), style: Theme.of(context).textTheme.titleLarge),
+            minVerticalPadding: 18, onTap: _busy ? null : () => _lesson('$id:1', kids: true))]),
+      ListTile(leading: const Icon(Icons.psychology_outlined), title: Text(_t('Memory test')),
+        onTap: _busy ? null : () async {
+          final ref = await _text('Surah:Ayah', initial: '1:1', limit: 7);
+          if (!mounted || ref == null) return;
+          if (!ReaderCompanionStore.validReference(ref)) { _message('Enter a valid Surah:Ayah reference.'); return; }
+          await _lesson(ref);
+        }),
+      if (repeated.isNotEmpty) ExpansionTile(title: Text(_t('Frequently repeated Ayahs')),
+        children: [for (final item in repeated) ListTile(title: Text('${item.key} · ×${item.value}'),
+          onTap: _busy ? null : () => _lesson(item.key),
+          trailing: IconButton(tooltip: _t('Mark revised'), icon: const Icon(Icons.done),
+            onPressed: _busy ? null : () => _run(() => _store.clearReplay(item.key))))]),
       Text(_t('Hifz progress map'), style: Theme.of(context).textTheme.titleLarge),
       Text(_t('Your own Surah-level record, not a test or an automatic assessment. Tap a Surah to update it.')),
       const SizedBox(height: 12),
@@ -305,7 +364,29 @@ class _ReaderCompanionScreenState extends State<ReaderCompanionScreen> {
     try { final source = await importReaderFile(); if (source != null && mounted) await _previewImport(source); }
     catch (_) { _message('Invalid challenge file.'); }
   }
+  Widget _familyKhatam() {
+    final assignments = _store.familyJuz;
+    final done = assignments.values.where((v) => v['done'] == true).length;
+    return ExpansionTile(title: Text('${_t('Family Khatam')} · $done/30'),
+      subtitle: Text(_t('Local to this profile. Tap a Juz to assign or edit a name.')),
+      children: [
+        LinearProgressIndicator(value: done / 30),
+        for (var i = 1; i <= 30; i++) Builder(builder: (context) {
+          final entry = assignments['$i'];
+          final name = entry?['name'] as String? ?? '';
+          return ListTile(title: Text('${_t('Juz')} $i'), subtitle: name.isEmpty ? null : Text(name),
+            onTap: _busy ? null : () async {
+              final next = await _text('Name (clear to unassign)', initial: name);
+              if (!mounted || next == null || next == name) return;
+              await _run(() => _store.assignJuz(i, next));
+            },
+            trailing: Checkbox(value: entry?['done'] == true, onChanged: _busy || name.isEmpty ? null :
+              (v) => _run(() => _store.assignJuz(i, name, done: v == true))));
+        }),
+      ]);
+  }
   Widget _family() => _page([
+    _familyKhatam(),
     Text(_t('Private reading challenges'), style: Theme.of(context).textTheme.titleLarge),
     Text(_t('No account or automatic sharing. Each profile keeps its own copy; share and import progress manually. Shared progress is self-reported, not identity-verified.')),
     const SizedBox(height: 12),

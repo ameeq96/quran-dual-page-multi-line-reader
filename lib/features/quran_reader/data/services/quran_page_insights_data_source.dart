@@ -69,11 +69,15 @@ class QuranPageInsightsDataSource {
     _isInitialized = true;
   }
 
-  QuranPageInsight? pageForNumber(int pageNumber) => _pages[pageNumber];
+  QuranPageInsight? pageForNumber(int pageNumber) {
+    return _pages[pageNumber];
+  }
 
   QuranChapterSummary? chapterForId(int chapterId) => _chapters[chapterId];
 
-  Iterable<QuranPageInsight> get pages => _pages.values;
+  Iterable<QuranPageInsight> get pages {
+    return _pages.values;
+  }
 
   Iterable<QuranChapterSummary> get chapters => _chapters.values;
 
@@ -93,8 +97,8 @@ class QuranPageInsightsDataSource {
       rukuNumbers: verses.map((v) => v.rukuNumber).toSet().toList(),
       manzilNumbers: verses.map((v) => v.manzilNumber).toSet().toList(),
       sajdahVerseKeys: verses.where((v) => v.sajdahNumber != null).map((v) => v.verseKey).toList(),
-      translationEn: verses.map((v) => '${v.verseKey}  ${v.translationEn}').join('\n\n'),
-      translationUr: verses.map((v) => '${v.verseKey}  ${v.translationUr}').join('\n\n'),
+      translationEn: '',
+      translationUr: '',
       verses: verses,
     );
     _surahInsights[chapterId] = insight;
@@ -142,6 +146,13 @@ class QuranPageInsightsDataSource {
 Map<String, dynamic> _decodePageInsightsPayload(String responseBody) {
   final payload = json.decode(responseBody);
   if (payload is Map<String, dynamic>) {
+    // Ignore legacy translations in remote datasets and previously cached web bundles.
+    for (final page in payload['pages'] as List? ?? const []) {
+      for (final row in [page, ...?(page['verses'] as List?)]) {
+        row['translationEn'] = '';
+        row['translationUr'] = '';
+      }
+    }
     return payload;
   }
   throw StateError('Page insights payload returned invalid JSON.');

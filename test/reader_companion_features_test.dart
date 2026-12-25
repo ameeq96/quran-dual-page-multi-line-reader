@@ -48,6 +48,30 @@ void main() {
     await expectLater(audit.checkTranslations({115: 1}), throwsArgumentError);
   });
 
+  test('practice counts and family assignments survive reload and stay local to one profile', () async {
+    final a = store();
+    await Future.wait([a.recordReplay('55:1'), a.recordReplay('55:1')]);
+    await a.assignJuz(30, 'Reader', done: true);
+    final saved = store();
+    await saved.load();
+    expect(saved.replays['55:1'], 2);
+    expect(saved.familyJuz['30']['done'], isTrue);
+    await expectLater(saved.recordReplay('55:999'), throwsFormatException);
+    await expectLater(saved.assignJuz(31, 'Reader'), throwsFormatException);
+    await saved.clearReplay('55:1');
+    await saved.assignJuz(30, '');
+    expect(saved.replays, isEmpty);
+    expect(saved.familyJuz, isEmpty);
+    await saved.recordReplay('1:1');
+    await saved.assignJuz(1, 'Reader');
+    active = other;
+    final b = store(other);
+    await b.load();
+    expect(b.familyJuz, isEmpty);
+    expect(b.replays, isEmpty);
+    a.dispose(); b.dispose(); saved.dispose();
+  });
+
   test('collections validate real verse bounds, deduplicate references and stay profile scoped', () async {
     final a = store(); await a.load(); await a.createCollection('Sabr');
     await Future.wait([a.addVerse('Sabr', '2:153'), store().addVerse('Sabr', '2:155')]);
@@ -140,7 +164,7 @@ void main() {
     source.dispose();
   });
 
-  testWidgets('study compares the same real Ayah and saves its exact reference to a personal collection', (tester) async {
+  testWidgets('study shows official reading links and saves the exact Ayah reference', (tester) async {
     final source = QuranStudyDataSource(); await tester.runAsync(source.initialize);
     final verse = source.verse('1:1');
     final local = ReaderCompanionStore(profileId: 'default'); await tester.runAsync(local.load);
@@ -156,9 +180,10 @@ void main() {
       }
       expect(target.hitTestable(), findsOneWidget);
     }
-    final compare = find.text('Compare translations'); await reach(compare); await tester.tap(compare); await tester.pumpAndSettle();
-    expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == verse.english), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == verse.urdu), findsOneWidget);
+    expect(find.text('Compare translations'), findsNothing);
+    expect(verse.english, isEmpty);
+    expect(verse.urdu, isEmpty);
+    await reach(find.byWidgetPredicate((w) => w is SelectableText && (w.data ?? '').contains('dawateislami.net/bookslibrary/')));
     final save = find.text('Save to Ayah collection'); await reach(save); await tester.tap(save); await tester.pumpAndSettle();
     await tester.tap(find.text('My collection'));
     for (var i = 0; i < 20; i++) { await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); await tester.pump(); }
@@ -175,6 +200,9 @@ void main() {
       await tester.runAsync(() => data.createChallenge(name: 'Family target', target: 100, deadline: '2026-12-31', memberName: 'Reader A'));
       final localization = ReaderLocalization(preferences: prefs); await tester.runAsync(() => localization.setLanguage(language));
       final controller = _Controller();
+      if (language == ReaderLanguage.english) {
+        controller._audioState.value = controller.audioState.copyWith(selectedReciter: QuranAudioService.kanzulIman);
+      }
       await tester.binding.setSurfaceSize(const Size(390, 844)); addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(ReaderLocalizationScope(localization: localization, child: MaterialApp(
         locale: localization.locale, supportedLocales: const [Locale('en'), Locale('ur'), Locale('ar')],
@@ -192,6 +220,7 @@ void main() {
         for (var i = 0; i < 20; i++) { await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); await tester.pump(); }
         await tester.pumpAndSettle();
         expect(controller.downloads, [112, 113, 114]);
+        expect(controller.audio.saved, contains('7-112'));
         expect(controller.audio.saved, {'7-1', '7-112', '7-113', '7-114'});
         final play = find.text('Play downloaded selection'); await tester.ensureVisible(play); await tester.pumpAndSettle(); await tester.tap(play); await tester.pumpAndSettle();
         expect(controller.playlist, [1, 112, 113, 114]);

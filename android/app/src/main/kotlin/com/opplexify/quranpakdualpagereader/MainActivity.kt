@@ -8,12 +8,67 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
+import com.facebook.FacebookSdk
 import com.google.android.play.core.review.ReviewManagerFactory
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+class MosqueTimerReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent) {
+        runCatching { change(context, 0, intent.getLongExtra("until", -1)) }
+    }
+
+    companion object {
+        fun change(context: android.content.Context, minutes: Int, expected: Long? = null): String {
+            if (Build.VERSION.SDK_INT < 29) return "unsupported"
+            val prefs = context.getSharedPreferences("mosqueTimer", 0)
+            val until = prefs.getLong("until", 0)
+            if (expected != null && until != expected) return "stale"
+            val manager = context.getSystemService(android.app.NotificationManager::class.java) ?: return "error"
+            if (!manager.isNotificationPolicyAccessGranted) return "permission"
+            val alarm = context.getSystemService(android.app.AlarmManager::class.java) ?: return "error"
+            val old = prefs.getString("rule", null)
+            if (minutes == -1 && old == null) return "off"
+            val now = System.currentTimeMillis()
+            if (minutes == -1 && until > now && old != null &&
+                manager.getAutomaticZenRule(old)?.isEnabled == true) return "active"
+            if (old != null) {
+                if (!manager.removeAutomaticZenRule(old) && manager.getAutomaticZenRule(old) != null) return "error"
+                prefs.edit().clear().commit()
+            }
+            if (minutes <= 0) return "off"
+            if (minutes !in listOf(15, 30, 60)) return "error"
+            if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) return "alarm"
+            val end = now + minutes * 60000L
+            val uri = Uri.parse("condition://" + context.packageName + "/mosque/" + end)
+            val rule = android.app.AutomaticZenRule("Mosque", null,
+                android.content.ComponentName(context, MainActivity::class.java), uri, null,
+                android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS, true)
+            val id = manager.addAutomaticZenRule(rule) ?: return "error"
+            try {
+                check(prefs.edit().putString("rule", id).putLong("until", end).commit())
+                val pending = android.app.PendingIntent.getBroadcast(context, 47219,
+                    Intent(context, MosqueTimerReceiver::class.java).putExtra("until", end),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    android.os.SystemClock.elapsedRealtime() + minutes * 60000L, pending)
+                manager.setAutomaticZenRuleState(id, android.service.notification.Condition(uri, "Mosque",
+                    android.service.notification.Condition.STATE_TRUE))
+                return "active"
+            } catch (e: Exception) {
+                manager.removeAutomaticZenRule(id)
+                throw e
+            }
+        }
+    }
+}
+
 class MainActivity : AudioServiceActivity() {
+    companion object {
+        private var metaInstallRequestedThisProcess = false
+    }
+
     private var prayerBridge: PrayerPlatformBridge? = null
     private var recordingBridge: ReaderRecordingBridge? = null
     private var updateBridge: ReaderUpdateBridge? = null
@@ -22,6 +77,34 @@ class MainActivity : AudioServiceActivity() {
     private var reviewResumed = false
     private var reviewLaunched = false
     private var readerToolsChannel: MethodChannel? = null
+    private var shakeEnabled = false
+    private var lastPeak = 0L
+    private var lastShake = -3000L
+    private val motion by lazy { getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager }
+    private val shakeListener = object : android.hardware.SensorEventListener {
+        override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        override fun onSensorChanged(event: android.hardware.SensorEvent) {
+            if (!shakeEnabled || !reviewResumed || !hasWindowFocus()) return
+            val (x, y, z) = event.values
+            if (x*x + y*y + z*z < 625f) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastShake < 3000 || now - lastPeak < 160) return
+            if (lastPeak != 0L && now - lastPeak <= 650) {
+                lastPeak = 0L
+                lastShake = now
+                readerToolsChannel?.invokeMethod("shakeBookmark", null)
+            } else lastPeak = now
+        }
+    }
+    private fun syncShake() {
+        lastPeak = 0L
+        motion.unregisterListener(shakeListener)
+        if (shakeEnabled && reviewResumed) {
+            val sensor = motion.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+            shakeEnabled = sensor != null && motion.registerListener(shakeListener, sensor,
+                android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
     private var backupResult: MethodChannel.Result? = null
     private var packResult: MethodChannel.Result? = null
     private var volumeNavigation = false
@@ -45,6 +128,41 @@ class MainActivity : AudioServiceActivity() {
                 window.attributes = attributes
             }
         }
+    }
+
+    private val metaInstallConsentFile
+        get() = java.io.File(noBackupFilesDir, "meta-install-measurement-v1")
+
+    private fun supportsMetaInstallMeasurement(): Boolean {
+        if (packageName != "com.opplexify.quranpakdualpagereader") return false
+        return getString(R.string.reader_meta_install_app_id).matches(Regex("[0-9]+")) &&
+            getString(R.string.reader_meta_install_client_token).isNotBlank()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isFreshMetaInstall(): Boolean {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return info.firstInstallTime == info.lastUpdateTime
+    }
+
+    @Suppress("DEPRECATION", "VisibleForTests")
+    private fun requestMetaInstallMeasurement() {
+        if (metaInstallRequestedThisProcess || !metaInstallConsentFile.exists() ||
+            !supportsMetaInstallMeasurement() || !isFreshMetaInstall()) return
+
+        // The standard activateApp entry point also installs a session tracker.
+        // Keep the SDK limited to its install request and do not start that tracker.
+        val context = applicationContext
+        val appId = getString(R.string.reader_meta_install_app_id)
+        FacebookSdk.setLimitEventAndDataUsage(context, true)
+        if (!FacebookSdk.isInitialized()) {
+            FacebookSdk.setApplicationId(appId)
+            FacebookSdk.setClientToken(getString(R.string.reader_meta_install_client_token))
+            FacebookSdk.sdkInitialize(context)
+        }
+        FacebookSdk.fullyInitialize()
+        FacebookSdk.publishInstallAsync(context, appId)
+        metaInstallRequestedThisProcess = true
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -77,6 +195,61 @@ class MainActivity : AudioServiceActivity() {
             "com.opplexify.quranpakdualpagereader/readerTools").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "shakeBookmark" -> {
+                        shakeEnabled = call.arguments == true
+                        syncShake()
+                        result.success(shakeEnabled)
+                    }
+                    "editionTransfer" -> {
+                        val url = call.argument<String>("url").orEmpty()
+                        val action = call.argument<String>("action").orEmpty()
+                        Thread {
+                            val state = runCatching { editionTransfer(url, action) }.getOrDefault("error")
+                            runOnUiThread { result.success(state) }
+                        }.start()
+                    }
+                    "mosqueTimer" -> result.success(runCatching {
+                        MosqueTimerReceiver.change(this, call.arguments as Int)
+                    }.getOrDefault("error"))
+                    "mosquePermission" -> result.success(runCatching {
+                        startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                    }.isSuccess)
+                    "mosqueSettings" -> {
+                        result.success(runCatching {
+                            startActivity(Intent("android.settings.ZEN_MODE_SETTINGS"))
+                        }.recoverCatching {
+                            startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
+                        }.isSuccess)
+                    }
+                    "metaInstallConsent" -> {
+                        result.success(
+                            if (supportsMetaInstallMeasurement() &&
+                                (isFreshMetaInstall() || metaInstallConsentFile.exists())
+                            ) metaInstallConsentFile.exists() else null
+                        )
+                    }
+                    "setMetaInstallConsent" -> {
+                        val enabled = call.arguments as? Boolean
+                        if (enabled == null || !supportsMetaInstallMeasurement() ||
+                            (enabled && !isFreshMetaInstall())
+                        ) {
+                            result.error("meta_install", "Install measurement is unavailable.", null)
+                        } else {
+                            try {
+                                if (enabled) {
+                                    metaInstallConsentFile.createNewFile()
+                                    runCatching { requestMetaInstallMeasurement() }
+                                } else {
+                                    if (metaInstallConsentFile.exists() && !metaInstallConsentFile.delete()) {
+                                        throw java.io.IOException("Cannot save install measurement choice")
+                                    }
+                                }
+                                result.success(metaInstallConsentFile.exists())
+                            } catch (_: java.io.IOException) {
+                                result.error("meta_install", "Could not save the choice.", null)
+                            }
+                        }
+                    }
                     "keepScreenOn" -> {
                         if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -166,10 +339,55 @@ class MainActivity : AudioServiceActivity() {
         })
     }
 
+    @Synchronized
+    private fun editionTransfer(url: String, action: String): String {
+        val uri = Uri.parse(url)
+        val name = uri.lastPathSegment ?: return "unsupported"
+        if (url != "https://quran.opplexify.com/assets/asset_packs/" + name ||
+            !Regex("((10|13|14|15|16|17)_line|kanzul_iman)[.]zip").matches(name)) return "unsupported"
+        val dm = getSystemService(android.app.DownloadManager::class.java) ?: return "error"
+        val prefs = getSharedPreferences("editionDownloads", 0)
+        val id = prefs.getLong(name, -1)
+        val root = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: return "error"
+        val file = java.io.File(root, "reader-" + name)
+        if (id >= 0) {
+            val status = dm.query(android.app.DownloadManager.Query().setFilterById(id))?.use {
+                if (it.moveToFirst() && it.getString(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_URI)) == url)
+                    it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS)) else null
+            }
+            if (action != "clear") {
+                if (status == android.app.DownloadManager.STATUS_SUCCESSFUL && file.isFile)
+                    return if (action == "file") file.absolutePath else "ready"
+                if (status != null && status != android.app.DownloadManager.STATUS_FAILED &&
+                    status != android.app.DownloadManager.STATUS_SUCCESSFUL) return "waiting"
+            }
+            if (status != null) dm.remove(id)
+            prefs.edit().remove(name).commit()
+            file.delete()
+            if (action != "clear") return "failed"
+        }
+        if (action != "start") return "idle"
+        if (file.exists()) return "error"
+        val request = android.app.DownloadManager.Request(uri).setTitle(name)
+            .setAllowedNetworkTypes(android.app.DownloadManager.Request.NETWORK_WIFI)
+            .setAllowedOverMetered(false).setAllowedOverRoaming(false)
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, file.name)
+        val job = dm.enqueue(request)
+        if (!prefs.edit().putLong(name, job).commit()) {
+            dm.remove(job)
+            return "error"
+        }
+        return "waiting"
+    }
+
     override fun onResume() {
         super.onResume()
+        runCatching { requestMetaInstallMeasurement() }
         reviewResumed = true
+        if (shakeEnabled) syncShake()
         dispatchReadingWidget()
+        runCatching { MosqueTimerReceiver.change(this, -1) }
         prayerBridge?.onResume()
         recordingBridge?.onResume()
         updateBridge?.onResume()
@@ -177,6 +395,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onPause() {
         reviewResumed = false
+        if (shakeEnabled) syncShake()
         if (!reviewLaunched) reviewResult?.let { completeReview(it, false) }
         updateBridge?.onPause()
         recordingBridge?.onPause()
@@ -375,6 +594,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         volumeNavigation = false
+        if (shakeEnabled) motion.unregisterListener(shakeListener)
         packResult?.success(null)
         packResult = null
         backupResult?.success(null)

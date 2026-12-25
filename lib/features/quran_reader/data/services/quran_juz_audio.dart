@@ -13,16 +13,23 @@ class QuranJuzAudioRange {
   ({Duration start, Duration? end, List<Map<String, dynamic>> timings}) clip(
       List<Map<String, dynamic>> timings) {
     final selected = <Map<String, dynamic>>[];
+    final byVerse = <String, Map<String, dynamic>?>{};
+    for (final timing in timings) {
+      final key = timing['verse_key'];
+      if (key is String) {
+        // Duplicate timestamps must remain invalid, even for a third match.
+        byVerse[key] = byVerse.containsKey(key) ? null : timing;
+      }
+    }
     var previousEnd = -1;
     for (var verse = firstVerse; verse <= lastVerse; verse++) {
-      final found =
-          timings.where((t) => t['verse_key'] == '$chapterId:$verse').toList();
-      if (found.length != 1) {
+      final found = byVerse['$chapterId:$verse'];
+      if (found == null) {
         throw StateError(
             'Exact Ayah timings are unavailable for this Qari. Choose another Qari.');
       }
-      final from = found.single['timestamp_from'],
-          to = found.single['timestamp_to'];
+      final from = found['timestamp_from'],
+          to = found['timestamp_to'];
       if (from is! int ||
           to is! int ||
           from < 0 ||
@@ -31,7 +38,7 @@ class QuranJuzAudioRange {
         throw StateError('Invalid Ayah timings. Choose another Qari.');
       }
       previousEnd = to;
-      selected.add(found.single);
+      selected.add(found);
     }
     final offset =
         firstVerse == 1 ? 0 : selected.first['timestamp_from'] as int;

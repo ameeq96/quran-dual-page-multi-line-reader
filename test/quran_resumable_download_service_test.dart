@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -60,6 +61,19 @@ void main() {
     expect(bytes, lessThan(payload.length));
     return bytes;
   }
+
+  test('background transfers require the original edition and exact public URL', () {
+    final packs = QuranAssetPackCatalogService.defaultPacks();
+    expect(packs.length, 7);
+    for (final pack in packs) {
+      expect(QuranOfflinePackService.supportsBackgroundZip(pack), isTrue);
+      for (final url in ['${pack.url}?token=x', pack.url.replaceFirst('https:', 'http:'),
+          packs.firstWhere((p) => p.edition != pack.edition).url]) {
+        expect(QuranOfflinePackService.supportsBackgroundZip(QuranZipAssetPack(
+          edition: pack.edition, key: pack.key, url: url)), isFalse);
+      }
+    }
+  });
 
   test('download size preview uses HEAD without downloading the archive', () async {
     final methods = <String>[];
@@ -183,6 +197,23 @@ void main() {
     for (final value in ['bytes 0-10/10', 'bytes 4-3/10', 'bytes 0-9/*', 'bytes */10', null]) {
       expect(QuranDownloadRange.parse(value), isNull);
     }
+  });
+
+  test('repair fetches only the corrupt page of a matching edition', () async {
+    final offline = QuranOfflinePackService(dio: dio, documentsDirectory: root, temporaryDirectory: root,
+      catalogService: _NoZipCatalog());
+    final remote = ReaderRemoteAssetPack(edition: pack.edition, folderName: 'pages', version: 'v1',
+      pageCount: 2, fileExtension: 'png', availableImportedPages: const [1, 2]);
+    payload = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    final url = 'http://127.0.0.1:${server.port}';
+    await offline.downloadEditionPack(edition: pack.edition, pack: remote, assetsBaseUrl: url);
+    final damaged = File('${root.path}/quran_offline_packs/${pack.edition.storageValue}/v1/002.png');
+    await damaged.writeAsBytes([1, 2, 3]);
+    ranges.clear();
+    await offline.downloadEditionPack(edition: pack.edition, pack: remote, assetsBaseUrl: url, repair: true);
+    expect(ranges, hasLength(1));
+    expect(await damaged.readAsBytes(), payload);
+    offline.dispose();
   });
 
   test('native page checkpoint resumes completed pages and preserves installed pages', () async {

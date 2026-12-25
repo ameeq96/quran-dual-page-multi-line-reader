@@ -22,6 +22,20 @@ class ReaderVoiceAction {
 
 /// Only current, enabled Flutter controls are offered. Input values are never collected.
 class ReaderVoiceActions {
+  static final _variantsByLabel = _indexTranslations();
+
+  static Map<String, Set<String>> _indexTranslations() {
+    final index = <String, Set<String>>{};
+    for (final entry in readerExtraTranslations.entries) {
+      final variants = [entry.key, entry.value.$1, readerArabicTranslations[entry.key] ?? entry.value.$2];
+      for (final label in variants) {
+        final key = ReaderVoiceCommands.normalize(label);
+        (index[key] ??= <String>{}).addAll(variants);
+      }
+    }
+    return index;
+  }
+
   SemanticsHandle? _handle;
   void enable() { _handle ??= SemanticsBinding.instance.ensureSemantics(); }
   void dispose() { _handle?.dispose(); _handle = null; }
@@ -74,12 +88,8 @@ class ReaderVoiceActions {
     Iterable<String> labels(ReaderVoiceAction choice) sync* {
       yield choice.choice.label;
       yield choice.choice.label.replaceAll(RegExp("['’]"), '');
-      for (final entry in readerExtraTranslations.entries) {
-        final variants = [entry.key,entry.value.$1,readerArabicTranslations[entry.key] ?? entry.value.$2];
-        if (variants.any((label) => ReaderVoiceCommands.normalize(label) == ReaderVoiceCommands.normalize(choice.choice.label))) {
-          yield* variants;
-        }
-      }
+      final variants = _variantsByLabel[ReaderVoiceCommands.normalize(choice.choice.label)];
+      if (variants != null) yield* variants;
     }
     bool same(ReaderVoiceAction choice) => labels(choice).any((label) => ReaderVoiceCommands.normalize(label) == target);
     final percentage = RegExp(r'^(?:set |make |اضبط )?(.+?)(?: to| پر)? (\d{1,3})(?:\s*[%٪]| percent| فیصد| بالمئه)?$').firstMatch(target);
